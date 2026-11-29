@@ -49,3 +49,17 @@
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
 }
+
+@keyframes pop {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
