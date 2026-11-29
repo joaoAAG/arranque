@@ -1,8 +1,9 @@
 import type { LatLng } from '../domain/osmAreas';
 
-const URL = 'https://api.openrouteservice.org/v2/directions/foot-walking/geojson';
+// api.openrouteservice.org was retired on 2026-11-24 in favour of api.heigit.org.
+const URL = 'https://api.heigit.org/openrouteservice/v2/directions/foot-walking/geojson';
 
-export type OrsErrorCode = 'invalid-key' | 'quota' | 'no-route' | 'network';
+export type OrsErrorCode = 'invalid-key' | 'quota' | 'no-route' | 'network' | 'gone';
 export class OrsError extends Error {
   constructor(public code: OrsErrorCode, message?: string) {
     super(message ?? code);
@@ -55,6 +56,7 @@ export async function roundTrip(
   }
   if (res.status === 401 || res.status === 403) throw new OrsError('invalid-key');
   if (res.status === 429) throw new OrsError('quota');
+  if (res.status === 404 || res.status === 410) throw new OrsError('gone');
   if (!res.ok) throw new OrsError('no-route', `ORS ${res.status}`);
 
   const json = (await res.json()) as {
@@ -77,6 +79,8 @@ export function orsErrorMessage(code: OrsErrorCode): string {
     case 'no-route':
       return 'Não consegui criar um percurso a partir daqui. Tenta outra distância.';
     case 'network':
-      return 'Sem ligação à internet.';
+      return 'Não consegui contactar o serviço de percursos. Confirma a ligação à internet.';
+    case 'gone':
+      return 'O serviço de percursos mudou de endereço. É preciso atualizar a app.';
   }
 }
