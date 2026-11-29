@@ -1,4 +1,4 @@
-import { bboxOf, overpassQuery, parseOverpass, type MapAreas } from '../domain/osmAreas';
+import { bboxAround, bboxOf, overpassQuery, parseOverpass, type MapAreas } from '../domain/osmAreas';
 
 // Public Overpass servers, tried in order (each with its own timeout).
 const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -10,12 +10,25 @@ export async function fetchMapAreas(
   signal?: AbortSignal,
   opts: { lit?: boolean; roads?: boolean; near?: import('../domain/osmAreas').LatLng[][] } = {},
 ): Promise<MapAreas> {
-  const body = new URLSearchParams({ data: overpassQuery(bboxOf(points, 300), opts) });
+  return runQuery(overpassQuery(bboxOf(points, 300), opts), signal, TIMEOUT_MS);
+}
+
+/** Everything around home in one go (streets, sidewalks, access, crossings, greens, lighting). */
+export async function fetchNeighbourhood(
+  center: { lat: number; lng: number },
+  radiusM: number,
+  signal?: AbortSignal,
+): Promise<MapAreas> {
+  return runQuery(overpassQuery(bboxAround(center, radiusM), { allStreets: true, timeoutSec: 90 }), signal, 100_000);
+}
+
+async function runQuery(query: string, signal: AbortSignal | undefined, timeoutMs: number): Promise<MapAreas> {
+  const body = new URLSearchParams({ data: query });
   let lastError: unknown;
   for (const url of ENDPOINTS) {
     if (signal?.aborted) break;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     const onAbort = () => ctrl.abort();
     signal?.addEventListener('abort', onAbort);
     try {

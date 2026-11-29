@@ -77,6 +77,13 @@ export interface BBox {
   east: number;
 }
 
+/** Square box of radius `radiusM` around a point. */
+export function bboxAround(p: { lat: number; lng: number }, radiusM: number): BBox {
+  const dLat = radiusM / 111_195;
+  const dLng = radiusM / (111_195 * Math.cos((p.lat * Math.PI) / 180));
+  return { south: p.lat - dLat, west: p.lng - dLng, north: p.lat + dLat, east: p.lng + dLng };
+}
+
 /** Bounding box of points, padded by `padM` metres. */
 export function bboxOf(points: { lat: number; lng: number }[], padM = 300): BBox {
   let south = Infinity;
@@ -103,11 +110,22 @@ const WATER_FILTERS = ['natural=water', 'waterway=riverbank'];
 
 export function overpassQuery(
   b: BBox,
-  opts: { lit?: boolean; roads?: boolean; /** Only fetch streets within ~20 m of these lines. */ near?: LatLng[][] } = {},
+  opts: {
+    lit?: boolean;
+    roads?: boolean;
+    /** Only fetch streets within ~20 m of these lines. */
+    near?: LatLng[][];
+    /** Every street + crossing in the box (the cached "neighbourhood pack"). */
+    allStreets?: boolean;
+    timeoutSec?: number;
+  } = {},
 ): string {
   const box = `(${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)})`;
   const parts = [...GREEN_FILTERS, ...WATER_FILTERS].flatMap((f) => [`way[${f}]${box};`, `relation[${f}]${box};`]);
-  if (opts.near?.length) {
+  if (opts.allStreets) {
+    parts.push(`way[highway]${box};`);
+    parts.push(`node[highway~"^(crossing|traffic_signals)$"]${box};`);
+  } else if (opts.near?.length) {
     // All streets along the candidate routes (for sidewalks + lighting), much smaller than the bbox.
     for (const line of opts.near) {
       const pts = line.map(([la, ln]) => `${la.toFixed(5)},${ln.toFixed(5)}`).join(',');
@@ -118,7 +136,7 @@ export function overpassQuery(
     if (opts.lit) parts.push(`way[highway][lit]${box};`);
     if (opts.roads) parts.push(`way[highway~"${ROAD_RE}"]${box};`);
   }
-  return `[out:json][timeout:25];(${parts.join('')});out geom;`;
+  return `[out:json][timeout:${opts.timeoutSec ?? 25}];(${parts.join('')});out geom;`;
 }
 
 /** OSM lit values: yes, 24/7, automatic, sunset-sunrise, limited, interval… → lit; no/disused → unlit. */

@@ -277,7 +277,8 @@ export function scoreRoute(
   const base = night
     ? light.lit * 0.6 + green * 0.2 + walk.safe * 0.2 - light.unlit * 0.6
     : green * 0.6 + walk.safe * 0.3 + light.lit * 0.1;
-  return base - walk.risky * 1.5 - unsafeCrossings * 0.2;
+  // Streets with no sidewalk info also count against (prefer confirmed sidewalks/footpaths).
+  return base - walk.risky * 1.5 - walk.unknown * 0.35 - unsafeCrossings * 0.2;
 }
 
 /** True when a route has something worth re-routing around. */

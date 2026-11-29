@@ -151,3 +151,13 @@ export interface SavedRoute {
   walkSafe?: number;
   walkRisky?: number;
 }
+
+/** Cached OSM data around home ("mapa do bairro"), so route checks are local and instant. */
+export interface AreaPack {
+  id: 'home';
+  lat: number;
+  lng: number;
+  radiusM: number;
+  fetchedAt: number;
+  areas: import('../domain/osmAreas').MapAreas;
+}

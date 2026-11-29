@@ -5,6 +5,7 @@ import { db } from '../../db/db';
 import { useSetting } from '../../db/settings';
 import { loadPaceFactor, planCompletions } from '../../db/runs';
 import { deleteRoute, saveRoute } from '../../db/routes';
+import { ensureHomePack, packCovers, packIsFresh } from '../../db/areaPack';
 import { C25K_PLAN } from '../../data/c25k';
 import { nextSession } from '../../domain/plan';
 import { estimateDistanceM } from '../../domain/estimate';
@@ -30,7 +31,7 @@ import { BigButton } from '../../ui/BigButton';
 import { Chip } from '../../ui/Chip';
 import { RoutesMap } from './RoutesMap';
 
-type Phase = 'idle' | 'routing' | 'areas' | 'detour' | 'done' | 'error';
+type Phase = 'idle' | 'pack' | 'routing' | 'areas' | 'detour' | 'done' | 'error';
 const LETTERS = ['A', 'B', 'C'];
 /** Candidates requested per suggestion; the best 3 are shown. */
 const CANDIDATES = 6;
@@ -99,12 +100,18 @@ export function RoutesPage() {
     const ctrl = new AbortController();
     abort.current = ctrl;
     setViewingFav(null);
-    setPhase('routing');
     setError('');
     setRaw([]);
     setAreas(null);
     setSelected(0);
     try {
+      // 1. Neighbourhood data (cached for 30 days): makes the safety checks local and reliable.
+      setPhase('pack');
+      const pack = await ensureHomePack(db, home, { signal: ctrl.signal }).catch((e) => {
+        if ((e as Error).name === 'AbortError') throw e;
+        return null;
+      });
+      setPhase('routing');
       const start = offsetPoint(home, 150, bearing ?? 0);
       const seedBase = Math.floor(Math.random() * 1000);
       const settled = await Promise.allSettled(
@@ -117,7 +124,9 @@ export function RoutesPage() {
       }
       setRaw(ok);
       setPhase('areas');
-      const a = await fetchAreasFor(ok.map((r) => r.coords), ctrl.signal);
+      const areasFor = (routes: LatLng[][]) =>
+        pack && packCovers(pack, routes) ? Promise.resolve(pack.areas) : fetchAreasFor(routes, ctrl.signal);
+      const a = await areasFor(ok.map((r) => r.coords));
       setAreas(a);
 
       // Second pass: re-request the best routes with detours around their problems
@@ -133,9 +142,9 @@ export function RoutesPage() {
           );
           const extra = retried.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
           if (extra.length) {
-            const a2 = await fetchAreasFor(extra.map((r) => r.coords), ctrl.signal);
+            const a2 = await areasFor(extra.map((r) => r.coords));
             if (a2) {
-              setAreas(mergeAreas(a, a2));
+              setAreas(a2 === a ? a : mergeAreas(a, a2));
               setRaw([...ok, ...extra]);
             }
           }
@@ -156,12 +165,13 @@ export function RoutesPage() {
     setRaw([{ coords: f.coords, distanceM: f.distanceM }]);
     setSelected(0);
     setPhase('areas');
-    setAreas(await fetchAreasFor([f.coords]));
+    const pack = await db.areaPacks.get('home');
+    setAreas(pack && packCovers(pack, [f.coords]) ? pack.areas : await fetchAreasFor([f.coords]));
     setPhase('done');
   };
 
   const sel = results[selected];
-  const busy = phase === 'routing' || phase === 'areas' || phase === 'detour';
+  const busy = phase === 'pack' || phase === 'routing' || phase === 'areas' || phase === 'detour';
 
   return (
     <>
@@ -207,7 +217,7 @@ export function RoutesPage() {
         )}
 
         <BigButton onClick={generate} disabled={busy}>
-          {phase === 'routing' ? 'A desenhar percursos…' : phase === 'areas' ? 'A ver passeios, verde e luz…' : phase === 'detour' ? 'A desviar de zonas perigosas…' : results.length ? '↻ Outros 3 percursos' : 'Sugerir 3 percursos'}
+          {phase === 'pack' ? 'A preparar o mapa do bairro…' : phase === 'routing' ? 'A desenhar percursos…' : phase === 'areas' ? 'A ver passeios, verde e luz…' : phase === 'detour' ? 'A desviar de zonas perigosas…' : results.length ? '↻ Outros 3 percursos' : 'Sugerir 3 percursos'}
         </BigButton>
         {phase === 'error' && <p className="rounded-2xl bg-danger/15 p-4 font-semibold text-danger">{error}</p>}
 
@@ -236,8 +246,14 @@ export function RoutesPage() {
             )}
           </p>
         )}
+        {phase === 'pack' && (
+          <p className="text-sm text-muted">Só da primeira vez: descarrego ruas, passeios e passadeiras à volta de casa (pode levar até 1 minuto).</p>
+        )}
         {phase === 'done' && !areas && (
-          <p className="text-sm text-muted">Não consegui obter zonas verdes e iluminação (sem ligação?). Os percursos continuam válidos.</p>
+          <p className="rounded-2xl bg-danger/15 p-4 font-semibold text-danger">
+            ⚠️ Não consegui verificar passeios, zonas privadas e passadeiras (o servidor do OpenStreetMap não respondeu). Estes
+            percursos não foram verificados: tenta outra vez daqui a pouco.
+          </p>
         )}
 
         {results.length > 0 && phase === 'done' && (
@@ -318,6 +334,8 @@ export function RoutesPage() {
           de casa.
         </p>
 
+        <PackStatus home={home} />
+
         {favourites && favourites.length > 0 && (
           <section>
             <h2 className="mb-2 text-sm font-semibold uppercase tracking-widest text-muted">⭐ Favoritos</h2>
@@ -352,7 +370,7 @@ export function RoutesPage() {
 /** Green/water areas + every street along the candidate routes (sidewalks and lighting). */
 async function fetchAreasFor(routes: LatLng[][], signal?: AbortSignal): Promise<MapAreas | null> {
   const samples = routes.flatMap((c) => samplePolyline(c, 100));
-  const near = routes.map((c) => samplePolyline(c, 60).map((p) => [p.lat, p.lng] as LatLng));
+  const near = routes.map((c) => samplePolyline(c, 120).map((p) => [p.lat, p.lng] as LatLng));
   return fetchMapAreas(samples, signal, { near }).catch(() => null);
 }
 
@@ -364,4 +382,38 @@ function mergeAreas(a: MapAreas, b: MapAreas): MapAreas {
     roads: [...(a.roads ?? []), ...(b.roads ?? [])],
     crossings: [...(a.crossings ?? []), ...(b.crossings ?? [])],
   };
+}
+
+/** "Mapa do bairro" freshness + manual refresh. */
+function PackStatus({ home }: { home: { lat: number; lng: number } }) {
+  const pack = useLiveQuery(() => db.areaPacks.get('home'), []);
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const fresh = packIsFresh(pack, home);
+  const days = pack ? Math.floor((Date.now() - pack.fetchedAt) / 86_400_000) : 0;
+  const refresh = async () => {
+    setState('loading');
+    try {
+      await ensureHomePack(db, home, { force: true });
+      setState('idle');
+    } catch {
+      setState('error');
+    }
+  };
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface p-4 text-sm">
+      <span className="text-muted">
+        🗺️ Mapa do bairro:{' '}
+        {state === 'loading'
+          ? 'a atualizar…'
+          : state === 'error'
+            ? 'falhou, tenta mais tarde'
+            : fresh
+              ? `${(pack.areas.roads?.length ?? 0).toLocaleString('pt-PT')} ruas · ${days === 0 ? 'hoje' : `há ${days} dias`}`
+              : 'ainda não descarregado'}
+      </span>
+      <button type="button" onClick={refresh} disabled={state === 'loading'} className="shrink-0 font-semibold text-accent disabled:opacity-40">
+        Atualizar
+      </button>
+    </div>
+  );
 }
