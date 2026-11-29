@@ -9,6 +9,12 @@ export interface SettingsMap {
   homeBearing: number;
   /** OpenRouteService API key. */
   orsKey: string;
+  /** First day using the app (prorates the first week). */
+  startedOn: string;
+  /** Workouts per week (default 4). */
+  weeklyGoal: number;
+  /** Highest level already celebrated (level-up animation shows once). */
+  seenLevel: number;
 }
 
 export async function getSetting<K extends keyof SettingsMap>(key: K): Promise<SettingsMap[K] | undefined> {
