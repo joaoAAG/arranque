@@ -1,6 +1,6 @@
 import { bboxAround, bboxOf, overpassQuery, parseOverpass, type MapAreas } from '../domain/osmAreas';
 
-// Public Overpass servers, tried in order (each with its own timeout).
+// Public Overpass servers (the small queries try them in order; the big one races them).
 const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 const TIMEOUT_MS = 25_000;
 
@@ -19,7 +19,38 @@ export async function fetchNeighbourhood(
   radiusM: number,
   signal?: AbortSignal,
 ): Promise<MapAreas> {
-  return runQuery(overpassQuery(bboxAround(center, radiusM), { allStreets: true, timeoutSec: 90 }), signal, 100_000);
+  return raceQuery(overpassQuery(bboxAround(center, radiusM), { allStreets: true, timeoutSec: 60 }), signal, 60_000);
+}
+
+/** Asks every server at once and keeps the first good answer (aborting the others). */
+async function raceQuery(query: string, signal: AbortSignal | undefined, timeoutMs: number): Promise<MapAreas> {
+  const body = new URLSearchParams({ data: query }).toString();
+  const ctrls = ENDPOINTS.map(() => new AbortController());
+  const abortAll = () => ctrls.forEach((c) => c.abort());
+  const timer = setTimeout(abortAll, timeoutMs);
+  signal?.addEventListener('abort', abortAll);
+  try {
+    return await Promise.any(
+      ENDPOINTS.map(async (url, i) => {
+        const res = await fetch(url, {
+          method: 'POST',
+          body,
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          signal: ctrls[i]!.signal,
+        });
+        if (!res.ok) throw new Error(`Overpass ${res.status}`);
+        const json = await res.json();
+        if (json.remark && /timed out|runtime error/i.test(json.remark)) throw new Error('Overpass timeout');
+        return parseOverpass(json);
+      }),
+    );
+  } catch {
+    throw new Error(signal?.aborted ? 'AbortError' : 'Overpass unavailable');
+  } finally {
+    clearTimeout(timer);
+    abortAll();
+    signal?.removeEventListener('abort', abortAll);
+  }
 }
 
 async function runQuery(query: string, signal: AbortSignal | undefined, timeoutMs: number): Promise<MapAreas> {

@@ -10,6 +10,7 @@ const base = process.env.BASE_PATH ?? '/arranque/';
 export default defineConfig({
   base,
   define: { __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? 'dev') },
+  worker: { format: 'es' },
   plugins: [
     react(),
     tailwindcss(),

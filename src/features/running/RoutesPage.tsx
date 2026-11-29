@@ -1,13 +1,13 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
 import { useSetting } from '../../db/settings';
 import { loadPaceFactor, planCompletions } from '../../db/runs';
 import { deleteRoute, saveRoute } from '../../db/routes';
-import { ensureHomePack, packCovers, packIsFresh } from '../../db/areaPack';
-import { buildWalkGraph, planLoops, type WalkGraph } from '../../domain/walkGraph';
-import type { AreaPack } from '../../db/schema';
+import { ensureHomePack, packCovers, packIsFresh, packRadiusFor } from '../../db/areaPack';
+import { planLoopsInBackground, type PlannedLoop } from '../../services/planner';
+import type { Strictness } from '../../domain/walkGraph';
 import { C25K_PLAN } from '../../data/c25k';
 import { nextSession } from '../../domain/plan';
 import { estimateDistanceM } from '../../domain/estimate';
@@ -64,6 +64,25 @@ export function RoutesPage() {
   const [viewingFav, setViewingFav] = useState<string | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   const [mode, setMode] = useState<'local' | 'ors' | null>(null);
+  const [strictness, setStrictnessState] = useState<Strictness>(() => {
+    try {
+      return localStorage.getItem('arranque.strictness') === 'strict' ? 'strict' : 'balanced';
+    } catch {
+      return 'balanced';
+    }
+  });
+  const setStrictness = (v: Strictness) => {
+    setStrictnessState(v);
+    try {
+      localStorage.setItem('arranque.strictness', v);
+    } catch {
+      /* ignore */
+    }
+    if (mode === 'local' && raw.length && !viewingFav) void generate(night, v);
+  };
+  const [packStart, setPackStart] = useState(0);
+  const [packFailed, setPackFailed] = useState(false);
+  const elapsed = useElapsed(phase === 'pack' ? packStart : 0);
   const abort = useRef<AbortController | null>(null);
 
   // Re-rank instantly when switching day/night (no new requests).
@@ -98,11 +117,12 @@ export function RoutesPage() {
     );
   }
 
-  const generate = async (forNight: boolean = night) => {
+  const generate = async (forNight: boolean = night, forStrict: Strictness = strictness) => {
     abort.current?.abort();
     const ctrl = new AbortController();
     abort.current = ctrl;
     setViewingFav(null);
+    setPackFailed(false);
     setError('');
     setRaw([]);
     setAreas(null);
@@ -110,17 +130,25 @@ export function RoutesPage() {
     try {
       // 1. Neighbourhood data (cached for 30 days): makes the safety checks local and reliable.
       setPhase('pack');
-      const pack = await ensureHomePack(db, home, { signal: ctrl.signal }).catch((e) => {
-        if ((e as Error).name === 'AbortError') throw e;
+      setPackStart(Date.now());
+      const pack = await ensureHomePack(db, home, { signal: ctrl.signal, radiusM: packRadiusFor(targetKm * 1000) }).catch(() => {
+        if (ctrl.signal.aborted) throw Object.assign(new Error('cancelled'), { name: 'AbortError' });
         return null;
       });
+      if (!pack) setPackFailed(true);
       setPhase('routing');
 
       // 2a. Plan A: draw the loops on the iPhone over the neighbourhood network (our own rules).
       if (pack && pack.areas.roads?.some((r) => r.nodes)) {
-        await new Promise((r) => setTimeout(r, 30)); // let the spinner paint
-        const graph = graphFor(pack, forNight);
-        const loops = planLoops(graph, home, targetKm * 1000, CANDIDATES, Math.random() * 60);
+        const loops = await planLoopsInBackground({
+          home,
+          targetM: targetKm * 1000,
+          night: forNight,
+          strictness: forStrict,
+          count: CANDIDATES,
+          offset: Math.random() * 60,
+        }).catch(() => [] as PlannedLoop[]);
+        if (ctrl.signal.aborted) throw Object.assign(new Error('cancelled'), { name: 'AbortError' });
         if (loops.length) {
           setAreas(pack.areas);
           setRaw(loops);
@@ -173,7 +201,10 @@ export function RoutesPage() {
       }
       setPhase('done');
     } catch (e) {
-      if ((e as Error).name === 'AbortError') return;
+      if ((e as Error).name === 'AbortError') {
+        setPhase('idle');
+        return;
+      }
       setError(
         e instanceof OrsError
           ? orsErrorMessage(e.code)
@@ -238,6 +269,30 @@ export function RoutesPage() {
             </button>
           ))}
         </section>
+        <section>
+          <p className="mb-2 text-sm font-semibold uppercase tracking-widest text-muted">Passeios</p>
+          <div className="flex rounded-2xl bg-surface p-1">
+            {(
+              [
+                ['balanced', 'Equilibrado', 'ruas naturais'],
+                ['strict', 'Estrito', 'só passeio confirmado'],
+              ] as const
+            ).map(([v, label, hint]) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setStrictness(v)}
+                className={`flex min-h-14 flex-1 flex-col items-center justify-center rounded-xl ${
+                  strictness === v ? 'bg-surface-2 text-fg' : 'text-muted'
+                }`}
+              >
+                <span className="text-sm font-bold uppercase tracking-wider">{label}</span>
+                <span className="text-xs">{hint}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
         {autoNight && nightOverride === null && (
           <p className="-mt-2 text-sm text-muted">Já está a escurecer: dou prioridade a ruas iluminadas.</p>
         )}
@@ -278,7 +333,21 @@ export function RoutesPage() {
           </p>
         )}
         {phase === 'pack' && (
-          <p className="text-sm text-muted">Só da primeira vez: descarrego ruas, passeios e passadeiras à volta de casa (pode levar até 1 minuto).</p>
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface p-4">
+            <p className="text-sm text-muted">
+              A descarregar ruas, passeios e passadeiras à volta de casa ({elapsed} s). Só acontece uma vez por mês; desisto
+              ao fim de 60 s.
+            </p>
+            <button type="button" onClick={() => abort.current?.abort()} className="shrink-0 font-semibold text-danger">
+              Cancelar
+            </button>
+          </div>
+        )}
+        {packFailed && phase === 'done' && mode === 'ors' && (
+          <p className="rounded-2xl bg-walk/10 p-4 text-sm font-semibold text-walk">
+            O servidor do mapa do OpenStreetMap está lento: usei o plano B (OpenRouteService), sem garantias de passeios.
+            Tenta outra vez mais tarde para percursos verificados.
+          </p>
         )}
         {phase === 'done' && !areas && (
           <p className="rounded-2xl bg-danger/15 p-4 font-semibold text-danger">
@@ -455,15 +524,13 @@ function PackStatus({ home }: { home: { lat: number; lng: number } }) {
   );
 }
 
-/** Graph cache: building it from ~5k streets takes a moment, reuse it while the pack is the same. */
-const graphCache = new Map<string, WalkGraph>();
-function graphFor(pack: AreaPack, night: boolean): WalkGraph {
-  const key = `${pack.fetchedAt}:${night}`;
-  let g = graphCache.get(key);
-  if (!g) {
-    graphCache.clear();
-    g = buildWalkGraph(pack.areas, night);
-    graphCache.set(key, g);
-  }
-  return g;
+/** Seconds since `start` (0 = stopped), ticking once per second. */
+function useElapsed(start: number): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!start) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [start]);
+  return start ? Math.max(0, Math.round((now - start) / 1000)) : 0;
 }

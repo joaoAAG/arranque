@@ -120,3 +120,39 @@ describe('planLoops', () => {
     expect(nearestNode(g, home)).toBe(id(15, 15));
   });
 });
+
+describe('isolated bits', () => {
+  it('starts from the main network, not an isolated path right next to home', () => {
+    const roads: Road[] = [];
+    for (let y = 0; y < 10; y++) roads.push(way(Array.from({ length: 10 }, (_, x) => [x, y] as [number, number]), 'sidewalk', 'residential'));
+    for (let x = 0; x < 10; x++) roads.push(way(Array.from({ length: 10 }, (_, y) => [x, y] as [number, number]), 'sidewalk', 'residential'));
+    // A condo footway 30 m from home, only connected through a private road.
+    const condoA: LatLng = [O.lat + dLat(530), O.lng + dLng(530)];
+    const condoB: LatLng = [O.lat + dLat(560), O.lng + dLng(560)];
+    roads.push({ kind: 'path', walk: 'path', highway: 'footway', coords: [condoA, condoB], nodes: [90001, 90002] });
+    roads.push({ kind: 'minor', walk: 'private', highway: 'service', coords: [at(5, 5), condoA], nodes: [id(5, 5), 90001] });
+    const g = buildWalkGraph(areas(roads), false);
+    const home = { lat: condoB[0], lng: condoB[1] };
+    expect(nearestNode(g, home)).not.toBe(90002);
+    expect(g.main.has(id(0, 0))).toBe(true);
+    expect(planLoops(g, home, 2000, 4).length).toBeGreaterThan(0);
+  });
+});
+
+describe('strictness', () => {
+  it('balanced follows the direct unknown street; strict detours to the footpath', () => {
+    const roads = [
+      way([[0, 0], [3, 0]], 'unknown', 'residential'), // 300 m direct
+      way([[0, 0], [0, 1], [3, 1], [3, 0]], 'path', 'footway'), // 500 m around
+    ];
+    const balanced = buildWalkGraph(areas(roads), false, 'balanced');
+    const strict = buildWalkGraph(areas(roads), false, 'strict');
+    expect(shortestPath(balanced, id(0, 0), id(3, 0))).not.toContain(id(0, 1));
+    expect(shortestPath(strict, id(0, 0), id(3, 0))).toContain(id(0, 1));
+  });
+
+  it('both still forbid private ways', () => {
+    const r = way([[0, 0], [1, 0]], 'private', 'service');
+    expect(edgeFactor(r, false, false, 'balanced')).toBe(Infinity);
+  });
+});

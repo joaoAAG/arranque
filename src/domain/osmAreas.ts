@@ -66,6 +66,9 @@ export function walkClass(tags: Record<string, string>): WalkClass {
   return MAJOR.has(hw) ? 'unknown-major' : 'unknown';
 }
 
+export const NOT_WALKABLE =
+  '^(motorway|motorway_link|trunk|trunk_link|construction|proposed|abandoned|disused|raceway|bus_guideway|busway|platform|elevator|via_ferrata|escape|rest_area|services)$';
+
 export function roadKind(highway: string): RoadKind {
   if (MAJOR.has(highway)) return 'major';
   if (PATHS.has(highway)) return 'path';
@@ -130,7 +133,8 @@ export function overpassQuery(
   const box = `(${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)})`;
   const parts = [...GREEN_FILTERS, ...WATER_FILTERS].flatMap((f) => [`way[${f}]${box};`, `relation[${f}]${box};`]);
   if (opts.allStreets) {
-    parts.push(`way[highway]${box};`);
+    // Skip ways a runner never uses (motorways, construction, proposals, platforms…).
+    parts.push(`way[highway][highway!~"${NOT_WALKABLE}"]${box};`);
     parts.push(`node[highway~"^(crossing|traffic_signals)$"]${box};`);
   } else if (opts.near?.length) {
     // All streets along the candidate routes (for sidewalks + lighting), much smaller than the bbox.

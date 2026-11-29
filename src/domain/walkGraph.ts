@@ -23,6 +23,8 @@ export interface WalkGraph {
   busyNodes: Set<number>;
   roadNodes: Set<number>;
   markedNodes: Set<number>;
+  /** Nodes of the largest connected network (isolated bits like condo paths are ignored). */
+  main: Set<number>;
 }
 
 const BUSY = new Set(['primary', 'secondary', 'tertiary', 'trunk', 'primary_link', 'secondary_link', 'tertiary_link', 'trunk_link']);
@@ -31,8 +33,15 @@ const BUSY = new Set(['primary', 'secondary', 'tertiary', 'trunk', 'primary_link
 export const BUSY_CROSSING_PENALTY = 1000;
 export const STREET_CROSSING_PENALTY = 25;
 
+/**
+ * 'balanced': streets without sidewalk info cost only a little more, so loops follow the natural
+ * streets. 'strict': confirmed sidewalks/footpaths only, even with detours.
+ */
+export type Strictness = 'balanced' | 'strict';
+
 /** Multiplier on length for walking along a way; Infinity = forbidden. */
-export function edgeFactor(r: Road, night: boolean, inGreen: boolean): number {
+export function edgeFactor(r: Road, night: boolean, inGreen: boolean, strictness: Strictness = 'strict'): number {
+  const strict = strictness === 'strict';
   const hw = r.highway ?? '';
   let f: number;
   switch (r.walk) {
@@ -49,10 +58,10 @@ export function edgeFactor(r: Road, night: boolean, inGreen: boolean): number {
       f = 1.05;
       break;
     case 'unknown-major':
-      f = 8;
+      f = strict ? 8 : 4;
       break;
     default:
-      f = hw === 'tertiary' || hw === 'tertiary_link' ? 4 : 2.2;
+      f = hw === 'tertiary' || hw === 'tertiary_link' ? (strict ? 4 : 2) : strict ? 2.2 : 1.25;
   }
   if (night) {
     const isPath = r.walk === 'path';
@@ -65,7 +74,7 @@ export function edgeFactor(r: Road, night: boolean, inGreen: boolean): number {
 }
 
 /** Builds the graph from cached OSM data (roads must carry node ids). */
-export function buildWalkGraph(areas: MapAreas, night: boolean): WalkGraph {
+export function buildWalkGraph(areas: MapAreas, night: boolean, strictness: Strictness = 'strict'): WalkGraph {
   const nodes: WalkGraph['nodes'] = new Map();
   const busyNodes = new Set<number>();
   const roadNodes = new Set<number>();
@@ -90,7 +99,7 @@ export function buildWalkGraph(areas: MapAreas, night: boolean): WalkGraph {
     if (!ped) road.nodes.forEach((id) => roadNodes.add(id));
     if (busy) road.nodes.forEach((id) => busyNodes.add(id));
     const mid = road.coords[Math.floor(road.coords.length / 2)]!;
-    const factor = edgeFactor(road, night, !night && isGreen(mid[0], mid[1]));
+    const factor = edgeFactor(road, night, !night && isGreen(mid[0], mid[1]), strictness);
     road.nodes.forEach((id, i) => {
       if (!nodes.has(id)) nodes.set(id, { lat: road.coords[i]![0], lng: road.coords[i]![1], adj: [] });
     });
@@ -105,15 +114,38 @@ export function buildWalkGraph(areas: MapAreas, night: boolean): WalkGraph {
       nodes.get(b)!.adj.push({ to: a, len, cost: len * factor, busy, ped, key });
     }
   }
-  return { nodes, busyNodes, roadNodes, markedNodes };
+  return { nodes, busyNodes, roadNodes, markedNodes, main: largestComponent(nodes) };
 }
 
-/** Nearest node that has at least one usable edge. */
+function largestComponent(nodes: WalkGraph['nodes']): Set<number> {
+  const seen = new Set<number>();
+  let best: number[] = [];
+  for (const [start, n] of nodes) {
+    if (seen.has(start) || n.adj.length === 0) continue;
+    const comp: number[] = [];
+    const stack = [start];
+    seen.add(start);
+    while (stack.length) {
+      const u = stack.pop()!;
+      comp.push(u);
+      for (const e of nodes.get(u)!.adj) {
+        if (!seen.has(e.to)) {
+          seen.add(e.to);
+          stack.push(e.to);
+        }
+      }
+    }
+    if (comp.length > best.length) best = comp;
+  }
+  return new Set(best);
+}
+
+/** Nearest node on the main connected network. */
 export function nearestNode(g: WalkGraph, p: { lat: number; lng: number }, maxM = 400): number | null {
   let best: number | null = null;
   let bestD = maxM;
   for (const [id, n] of g.nodes) {
-    if (n.adj.length === 0) continue;
+    if (n.adj.length === 0 || !g.main.has(id)) continue;
     const d = haversine(n, p);
     if (d < bestD) {
       bestD = d;
@@ -212,16 +244,6 @@ function pathLength(g: WalkGraph, ids: number[]): number {
   return m;
 }
 
-function edgeKeys(ids: number[]): string[] {
-  const keys: string[] = [];
-  for (let i = 1; i < ids.length; i++) {
-    const a = ids[i - 1]!;
-    const b = ids[i]!;
-    keys.push(a < b ? `${a}-${b}` : `${b}-${a}`);
-  }
-  return keys;
-}
-
 const toPoint = (p: { lat: number; lng: number }, distM: number, bearingDeg: number) => {
   const b = (bearingDeg * Math.PI) / 180;
   return {
@@ -254,7 +276,13 @@ export function planLoop(g: WalkGraph, start: number, targetM: number, bearingDe
       const leg = shortestPath(g, a, b, reuse);
       if (!leg) break;
       legs.push(leg);
-      for (const k of edgeKeys(leg)) reuse.set(k, 4);
+      // Discourage retracing the same street (×2), except near home where it's natural.
+      for (let i = 1; i < leg.length; i++) {
+        const a = g.nodes.get(leg[i - 1]!)!;
+        if (haversine(a, s) < 250) continue;
+        const k = leg[i - 1]! < leg[i]! ? `${leg[i - 1]}-${leg[i]}` : `${leg[i]}-${leg[i - 1]}`;
+        reuse.set(k, 2);
+      }
     }
     if (legs.length < 3) {
       radius *= 0.8;
