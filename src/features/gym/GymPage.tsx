@@ -1,16 +1,31 @@
+import { Route, Routes } from 'react-router-dom';
 import { PageHeader } from '../../ui/PageHeader';
-import { Card } from '../../ui/Card';
+import { SegmentedTabs } from '../../ui/SegmentedTabs';
+import { ExerciseLibrary } from './ExerciseLibrary';
+import { ExerciseDetail } from './ExerciseDetail';
+import { TemplatesPlaceholder } from './TemplatesPlaceholder';
 
-export function GymPage() {
+function GymShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <PageHeader subtitle="Máquinas e básicos" title="Gym" />
-      <main className="space-y-4 px-5">
-        <Card className="border-l-4 border-gym">
-          <p className="font-display text-3xl font-extrabold uppercase">Os teus treinos</p>
-          <p className="mt-1 text-muted">Em construção: biblioteca de exercícios e treinos no próximo passo.</p>
-        </Card>
-      </main>
+      <SegmentedTabs
+        tabs={[
+          { to: '/gym', label: 'Treinos', end: true },
+          { to: '/gym/exercises', label: 'Exercícios', end: true },
+        ]}
+      />
+      {children}
     </>
+  );
+}
+
+export function GymPage() {
+  return (
+    <Routes>
+      <Route index element={<GymShell><TemplatesPlaceholder /></GymShell>} />
+      <Route path="exercises" element={<GymShell><ExerciseLibrary /></GymShell>} />
+      <Route path="exercises/:id" element={<ExerciseDetail />} />
+    </Routes>
   );
 }

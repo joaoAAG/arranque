@@ -1,0 +1,121 @@
+export type WorkoutType = 'gym' | 'run' | 'walk';
+export type Scale = 1 | 2 | 3 | 4 | 5;
+
+/** "Como me senti" — logged before and after a workout. */
+export interface Feeling {
+  energy: Scale;
+  mood: Scale;
+  note?: string;
+}
+
+/** Unified habit record — every training of any type. Drives goal/streak/XP/calendar. */
+export interface Workout {
+  id: string;
+  type: WorkoutType;
+  /** Local calendar day, 'YYYY-MM-DD'. */
+  date: string;
+  startedAt: number;
+  endedAt?: number;
+  durationSec?: number;
+  feelingBefore?: Feeling;
+  feelingAfter?: Feeling;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type MuscleGroup = 'legs' | 'chest' | 'back' | 'shoulders' | 'arms' | 'core';
+export type Equipment = 'machine' | 'cable' | 'dumbbell' | 'bodyweight';
+
+export interface Exercise {
+  /** Stable slug, e.g. 'leg-press'. Never change it for seed exercises. */
+  id: string;
+  name: string;
+  group: MuscleGroup;
+  equipment: Equipment;
+  description: string;
+  muscles: string[];
+  commonMistakes: string[];
+  source: 'seed' | 'custom';
+}
+
+export interface TemplateItem {
+  exerciseId: string;
+  // Future-ready, unused in the MVP:
+  targetSets?: number;
+  targetReps?: number;
+  targetWeightKg?: number;
+}
+
+export interface WorkoutTemplate {
+  id: string;
+  name: string;
+  items: TemplateItem[];
+  archived: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Future: per-set logging. */
+export interface SetLog {
+  reps?: number;
+  weightKg?: number;
+}
+
+export interface GymSessionExercise {
+  exerciseId: string;
+  done: boolean;
+  sets?: SetLog[];
+}
+
+export interface GymSession {
+  /** PK = Workout.id (1:1). */
+  workoutId: string;
+  templateId?: string;
+  /** Snapshot: the template may be renamed or deleted later. */
+  templateName: string;
+  exercises: GymSessionExercise[];
+}
+
+export interface Run {
+  /** PK = Workout.id (1:1). */
+  workoutId: string;
+  kind: 'plan' | 'free';
+  planSessionId?: string;
+  planCompleted?: boolean;
+  distanceM: number;
+  movingSec: number;
+  avgPaceSecPerKm?: number;
+  gpsQuality: 'good' | 'partial' | 'none';
+}
+
+export interface TrackPoint {
+  id?: number;
+  runId: string;
+  t: number;
+  lat: number;
+  lng: number;
+  acc: number;
+  alt?: number;
+}
+
+/** Single row 'current' — lets a run survive reloads / iOS killing the app. */
+export interface ActiveRun {
+  id: 'current';
+  workoutId: string;
+  planSessionId?: string;
+  startedAt: number;
+  pausedAt?: number;
+  pausedTotalMs: number;
+  lastCueIndex: number;
+}
+
+export interface UnlockedAchievement {
+  id: string;
+  unlockedAt: number;
+  seen: boolean;
+}
+
+export interface Setting {
+  key: string;
+  value: unknown;
+}

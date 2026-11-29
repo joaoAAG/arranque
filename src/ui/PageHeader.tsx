@@ -26,7 +26,13 @@ export function PageHeader({ title, subtitle, back, action }: Props) {
         )}
         <div className="min-w-0">
           {subtitle && <p className="text-sm font-semibold uppercase tracking-widest text-muted">{subtitle}</p>}
-          <h1 className="truncate font-display text-5xl font-extrabold uppercase leading-none">{title}</h1>
+          <h1
+            className={`font-display font-extrabold uppercase leading-none text-balance [overflow-wrap:anywhere] ${
+              title.length > 14 ? 'text-4xl' : 'text-5xl'
+            }`}
+          >
+            {title}
+          </h1>
         </div>
       </div>
       {action}
