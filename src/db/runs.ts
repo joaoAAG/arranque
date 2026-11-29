@@ -2,7 +2,8 @@ import type { ArranqueDB } from './db';
 import { newId } from './db';
 import { C25K_PLAN } from '../data/c25k';
 import { sessionStats } from '../domain/plan';
-import { fromDateKey } from '../domain/date';
+import { fromDateKey, toDateKey } from '../domain/date';
+import type { ActiveRun } from './schema';
 
 export interface PlanCompletion {
   workoutId: string;
@@ -19,7 +20,7 @@ export async function planCompletions(db: ArranqueDB): Promise<Map<string, PlanC
     const w = workouts[i];
     if (!w || !r.planSessionId) return;
     const list = map.get(r.planSessionId) ?? [];
-    list.push({ workoutId: w.id, date: w.date, manual: r.gpsQuality === 'none' && r.distanceM === 0 });
+    list.push({ workoutId: w.id, date: w.date, manual: r.manual === true });
     map.set(r.planSessionId, list);
   });
   for (const list of map.values()) list.sort((a, b) => b.date.localeCompare(a.date));
@@ -52,7 +53,75 @@ export async function logManualPlanRun(db: ArranqueDB, planSessionId: string, da
       distanceM: 0,
       movingSec: stats.totalSec,
       gpsQuality: 'none',
+      manual: true,
     });
   });
   return id;
+}
+
+// ── Guided session lifecycle ────────────────────────────────────────────────
+
+/** Starts (or replaces) the in-progress guided run. Persisted so it survives the app being killed. */
+export async function startActiveRun(db: ArranqueDB, planSessionId: string | undefined, now = Date.now()): Promise<ActiveRun> {
+  const active: ActiveRun = {
+    id: 'current',
+    workoutId: newId(),
+    planSessionId,
+    startedAt: now,
+    pausedTotalMs: 0,
+    lastCueIndex: -1,
+  };
+  await db.activeRun.put(active);
+  return active;
+}
+
+export async function getActiveRun(db: ArranqueDB): Promise<ActiveRun | undefined> {
+  return db.activeRun.get('current');
+}
+
+export async function updateActiveRun(db: ArranqueDB, patch: Partial<Omit<ActiveRun, 'id'>>): Promise<void> {
+  const current = await db.activeRun.get('current');
+  if (!current) return;
+  // Dexie update() can't unset fields, so write the whole row (pausedAt may become undefined).
+  await db.activeRun.put({ ...current, ...patch });
+}
+
+export async function discardActiveRun(db: ArranqueDB): Promise<void> {
+  await db.activeRun.delete('current');
+}
+
+/**
+ * Persists the finished guided run as a Workout + Run and clears the active row.
+ * `completed` = reached the end of the plan session (advances the plan).
+ */
+export async function finishActiveRun(
+  db: ArranqueDB,
+  opts: { completed: boolean; activeSec: number; endedAt: number },
+): Promise<string | null> {
+  return db.transaction('rw', db.activeRun, db.workouts, db.runs, async () => {
+    const active = await db.activeRun.get('current');
+    if (!active) return null;
+    const activeSec = Math.max(0, Math.round(opts.activeSec));
+    await db.workouts.add({
+      id: active.workoutId,
+      type: 'run',
+      date: toDateKey(active.startedAt),
+      startedAt: active.startedAt,
+      endedAt: opts.endedAt,
+      durationSec: activeSec,
+      createdAt: opts.endedAt,
+      updatedAt: opts.endedAt,
+    });
+    await db.runs.add({
+      workoutId: active.workoutId,
+      kind: active.planSessionId ? 'plan' : 'free',
+      planSessionId: active.planSessionId,
+      planCompleted: active.planSessionId ? opts.completed : undefined,
+      distanceM: 0,
+      movingSec: activeSec,
+      gpsQuality: 'none',
+    });
+    await db.activeRun.delete('current');
+    return active.workoutId;
+  });
 }

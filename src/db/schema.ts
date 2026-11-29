@@ -86,6 +86,8 @@ export interface Run {
   movingSec: number;
   avgPaceSecPerKm?: number;
   gpsQuality: 'good' | 'partial' | 'none';
+  /** Logged with "Já fiz sem a app" (no timer, no GPS). */
+  manual?: boolean;
 }
 
 export interface TrackPoint {

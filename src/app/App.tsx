@@ -4,12 +4,15 @@ import { HomePage } from '../features/home/HomePage';
 import { GymPage } from '../features/gym/GymPage';
 import { RunningPage } from '../features/running/RunningPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
+import { GuidedRunPage } from '../features/running/GuidedRunPage';
 
 // HashRouter: GitHub Pages has no SPA fallback, hashes avoid 404s on reload.
 export function App() {
   return (
     <HashRouter>
       <Routes>
+        {/* Full-screen, no bottom nav */}
+        <Route path="running/session/:sessionId" element={<GuidedRunPage />} />
         <Route element={<Layout />}>
           <Route index element={<HomePage />} />
           <Route path="gym/*" element={<GymPage />} />

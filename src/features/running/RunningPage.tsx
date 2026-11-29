@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
 import { deleteWorkout } from '../../db/gym';
-import { logManualPlanRun, planCompletions } from '../../db/runs';
+import { getActiveRun, logManualPlanRun, planCompletions } from '../../db/runs';
 import { C25K_PLAN, PLAN_WEEKS, WEEK_TAGLINES, type PlanSession } from '../../data/c25k';
 import { describeMain, nextSession, sessionStats } from '../../domain/plan';
 import { PageHeader } from '../../ui/PageHeader';
@@ -25,6 +26,8 @@ export function RunningPage() {
   const completions = useLiveQuery(() => planCompletions(db), []);
   const [selected, setSelected] = useState<PlanSession | null>(null);
   const toast = useToast();
+  const navigate = useNavigate();
+  const active = useLiveQuery(() => getActiveRun(db), []);
 
   const completed = useMemo(() => new Set(completions?.keys() ?? []), [completions]);
   const next = nextSession(C25K_PLAN, completed);
@@ -40,8 +43,9 @@ export function RunningPage() {
 
   const start = (s: PlanSession) => {
     setSelected(null);
-    toast.show(`O ecrã guiado (voz + contador) chega no próximo passo 🛠️ · ${s.title}`);
+    navigate(`/running/session/${s.id}`);
   };
+  const activeSession = active?.planSessionId ? C25K_PLAN.find((s) => s.id === active.planSessionId) : undefined;
 
   if (!completions) return <PageHeader subtitle="Couch to 5K" title="Running" />;
 
@@ -49,6 +53,20 @@ export function RunningPage() {
     <>
       <PageHeader subtitle="Couch to 5K" title="Running" />
       <main className="space-y-5 px-5">
+        {activeSession && (
+          <button
+            type="button"
+            onClick={() => navigate(`/running/session/${activeSession.id}`)}
+            className="flex w-full items-center gap-3 rounded-2xl border-2 border-accent bg-accent/10 p-4 text-left active:scale-[0.99]"
+          >
+            <span className="size-3 shrink-0 animate-[pulse-ring_1.2s_ease-out_infinite] rounded-full bg-accent" />
+            <span className="flex-1">
+              <span className="block font-display text-2xl font-extrabold uppercase">Sessão a decorrer</span>
+              <span className="block text-sm text-muted">{activeSession.title} · toca para voltar</span>
+            </span>
+            <span className="text-2xl text-accent">→</span>
+          </button>
+        )}
         {next ? (
           <button
             type="button"

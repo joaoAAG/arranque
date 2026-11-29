@@ -41,3 +41,45 @@ describe('plan runs', () => {
     await expect(logManualPlanRun(db, 'w99d1', '2026-11-20')).rejects.toThrow();
   });
 });
+
+import { discardActiveRun, finishActiveRun, getActiveRun, startActiveRun, updateActiveRun } from './runs';
+
+describe('guided run lifecycle', () => {
+  const T0 = new Date(2026, 10, 29, 19, 0).getTime();
+
+  it('persists the active run so it can be recovered after a reload', async () => {
+    const a = await startActiveRun(db, 'w1d1', T0);
+    expect(await getActiveRun(db)).toEqual(a);
+    await updateActiveRun(db, { pausedAt: T0 + 1000, lastCueIndex: 3 });
+    expect(await getActiveRun(db)).toMatchObject({ pausedAt: T0 + 1000, lastCueIndex: 3 });
+    await updateActiveRun(db, { pausedAt: undefined, pausedTotalMs: 5000 });
+    const r = await getActiveRun(db);
+    expect(r?.pausedAt).toBeUndefined();
+    expect(r?.pausedTotalMs).toBe(5000);
+  });
+
+  it('finishing a full session saves a workout and completes the plan session', async () => {
+    const a = await startActiveRun(db, 'w1d1', T0);
+    const id = await finishActiveRun(db, { completed: true, activeSec: 1800, endedAt: T0 + 1_810_000 });
+    expect(id).toBe(a.workoutId);
+    expect(await getActiveRun(db)).toBeUndefined();
+    expect(await db.workouts.get(id!)).toMatchObject({ type: 'run', date: '2026-11-29', durationSec: 1800 });
+    const done = await planCompletions(db);
+    expect(done.get('w1d1')?.[0]).toMatchObject({ manual: false });
+  });
+
+  it('stopping early keeps the workout but does not advance the plan', async () => {
+    await startActiveRun(db, 'w1d1', T0);
+    const id = await finishActiveRun(db, { completed: false, activeSec: 900, endedAt: T0 + 900_000 });
+    expect(await db.workouts.get(id!)).toBeDefined();
+    expect((await planCompletions(db)).size).toBe(0);
+  });
+
+  it('discard leaves no trace', async () => {
+    await startActiveRun(db, 'w1d1', T0);
+    await discardActiveRun(db);
+    expect(await getActiveRun(db)).toBeUndefined();
+    expect(await finishActiveRun(db, { completed: true, activeSec: 1, endedAt: T0 })).toBeNull();
+    expect(await db.workouts.count()).toBe(0);
+  });
+});
