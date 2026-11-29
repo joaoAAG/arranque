@@ -6,6 +6,13 @@ export type Ring = LatLng[];
 export interface MapAreas {
   green: Ring[];
   water: Ring[];
+  /** Streets with an explicit OSM `lit` tag (only fetched for route planning). */
+  lit?: LitWay[];
+}
+
+export interface LitWay {
+  lit: boolean;
+  coords: LatLng[];
 }
 
 export interface BBox {
@@ -39,10 +46,16 @@ const GREEN_FILTERS = [
 ];
 const WATER_FILTERS = ['natural=water', 'waterway=riverbank'];
 
-export function overpassQuery(b: BBox): string {
+export function overpassQuery(b: BBox, opts: { lit?: boolean } = {}): string {
   const box = `(${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)})`;
   const parts = [...GREEN_FILTERS, ...WATER_FILTERS].flatMap((f) => [`way[${f}]${box};`, `relation[${f}]${box};`]);
+  if (opts.lit) parts.push(`way[highway][lit]${box};`);
   return `[out:json][timeout:25];(${parts.join('')});out geom;`;
+}
+
+/** OSM lit values: yes, 24/7, automatic, sunset-sunrise, limited, interval… → lit; no/disused → unlit. */
+export function isLitValue(v: string): boolean {
+  return !['no', 'disused', 'unknown'].includes(v.trim().toLowerCase());
 }
 
 interface OverpassElement {
@@ -60,8 +73,12 @@ const toRing = (g: { lat: number; lon: number }[]): Ring => g.map((p) => [p.lat,
 
 /** Converts Overpass `out geom` JSON into rings. Multipolygon relations: outer rings only. */
 export function parseOverpass(json: { elements?: OverpassElement[] }): MapAreas {
-  const areas: MapAreas = { green: [], water: [] };
+  const areas: MapAreas = { green: [], water: [], lit: [] };
   for (const el of json.elements ?? []) {
+    if (el.type === 'way' && el.tags?.highway && el.tags.lit) {
+      if (el.geometry && el.geometry.length >= 2) areas.lit!.push({ lit: isLitValue(el.tags.lit), coords: toRing(el.geometry) });
+      continue;
+    }
     const rings: Ring[] = [];
     if (el.type === 'way' && el.geometry && el.geometry.length >= 3) rings.push(toRing(el.geometry));
     if (el.type === 'relation') {

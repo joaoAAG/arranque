@@ -5,6 +5,7 @@ import type {
   GymSession,
   Run,
   RunAreas,
+  SavedRoute,
   Setting,
   TrackPoint,
   UnlockedAchievement,
@@ -23,6 +24,7 @@ export class ArranqueDB extends Dexie {
   achievements!: EntityTable<UnlockedAchievement, 'id'>;
   settings!: EntityTable<Setting, 'key'>;
   runAreas!: EntityTable<RunAreas, 'workoutId'>;
+  savedRoutes!: EntityTable<SavedRoute, 'id'>;
 
   constructor(name = 'arranque') {
     super(name);
@@ -39,6 +41,9 @@ export class ArranqueDB extends Dexie {
     });
     this.version(2).stores({
       runAreas: 'workoutId',
+    });
+    this.version(3).stores({
+      savedRoutes: 'id, createdAt',
     });
   }
 }

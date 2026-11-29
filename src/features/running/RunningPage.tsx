@@ -3,6 +3,7 @@ import { Link, Route, Routes, useNavigate } from 'react-router-dom';
 import { SegmentedTabs } from '../../ui/SegmentedTabs';
 import { RunHistory } from './RunHistory';
 import { RunDetail } from './RunDetail';
+import { RoutesPage } from './RoutesPage';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
 import { deleteWorkout } from '../../db/gym';
@@ -132,6 +133,18 @@ function RunningPlan() {
           <TrailMap completed={completed} currentId={next?.id ?? null} onSelect={setSelected} />
         </section>
 
+        <Link
+          to="/running/routes"
+          className="flex items-center gap-4 rounded-3xl bg-gradient-to-br from-[#163b1f] to-[#0f2f3a] p-5 active:scale-[0.99]"
+        >
+          <span className="text-4xl">🗺️</span>
+          <span className="flex-1">
+            <span className="block font-display text-2xl font-extrabold uppercase">Percursos perto de casa</span>
+            <span className="block text-sm text-fg/70">Verdes de dia, iluminados à noite.</span>
+          </span>
+          <span className="text-2xl text-accent">→</span>
+        </Link>
+
         <section>
           <h2 className="mb-2 text-sm font-semibold uppercase tracking-widest text-muted">Fora do plano</h2>
           <div className="grid grid-cols-2 gap-3">
@@ -208,6 +221,7 @@ export function RunningPage() {
       <Route index element={<RunningShell><RunningPlan /></RunningShell>} />
       <Route path="history" element={<RunningShell><RunHistory /></RunningShell>} />
       <Route path="history/:workoutId" element={<RunDetail />} />
+      <Route path="routes" element={<RoutesPage />} />
     </Routes>
   );
 }

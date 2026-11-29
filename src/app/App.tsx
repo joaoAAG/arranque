@@ -6,6 +6,7 @@ import { RunningPage } from '../features/running/RunningPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { GuidedRunPage } from '../features/running/GuidedRunPage';
 import { FreeRunPage } from '../features/running/FreeRunPage';
+import { HomePickerPage } from '../features/settings/HomePickerPage';
 
 // HashRouter: GitHub Pages has no SPA fallback, hashes avoid 404s on reload.
 export function App() {
@@ -15,6 +16,7 @@ export function App() {
         {/* Full-screen, no bottom nav */}
         <Route path="running/session/:sessionId" element={<GuidedRunPage />} />
         <Route path="running/free/:activity" element={<FreeRunPage />} />
+        <Route path="settings/home" element={<HomePickerPage />} />
         <Route element={<Layout />}>
           <Route index element={<HomePage />} />
           <Route path="gym/*" element={<GymPage />} />

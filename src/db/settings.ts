@@ -1,0 +1,29 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from './db';
+
+/** Typed settings stored in the `settings` table (device only). */
+export interface SettingsMap {
+  /** Exact home location (never sent anywhere). */
+  home: { lat: number; lng: number };
+  /** Random bearing (deg) chosen once; route requests start ~150 m away in this direction. */
+  homeBearing: number;
+  /** OpenRouteService API key. */
+  orsKey: string;
+}
+
+export async function getSetting<K extends keyof SettingsMap>(key: K): Promise<SettingsMap[K] | undefined> {
+  return (await db.settings.get(key))?.value as SettingsMap[K] | undefined;
+}
+
+export async function setSetting<K extends keyof SettingsMap>(key: K, value: SettingsMap[K]): Promise<void> {
+  await db.settings.put({ key, value });
+}
+
+export async function deleteSetting(key: keyof SettingsMap): Promise<void> {
+  await db.settings.delete(key);
+}
+
+/** Reactive setting; `undefined` while loading, `null` when not set. */
+export function useSetting<K extends keyof SettingsMap>(key: K): SettingsMap[K] | null | undefined {
+  return useLiveQuery(async () => (await getSetting(key)) ?? null, [key]);
+}

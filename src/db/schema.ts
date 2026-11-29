@@ -136,3 +136,15 @@ export interface RunAreas {
   /** 0..1 share of the route inside green areas. */
   greenShare: number;
 }
+
+/** A suggested loop the user saved as a favourite. */
+export interface SavedRoute {
+  id: string;
+  name: string;
+  createdAt: number;
+  distanceM: number;
+  coords: import('../domain/osmAreas').LatLng[];
+  green: number;
+  lit: number;
+  unlit: number;
+}
