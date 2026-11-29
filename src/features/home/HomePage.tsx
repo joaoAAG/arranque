@@ -9,6 +9,7 @@ import { WeekGoalCard } from './WeekGoalCard';
 import { StatsRow } from './StatsRow';
 import { Heatmap } from './Heatmap';
 import { WeeklyCharts } from './WeeklyCharts';
+import { FeelingsCard } from './FeelingsCard';
 import { AchievementsGrid } from './AchievementsGrid';
 import { QuickLogSheet } from './QuickLogSheet';
 import { Celebration } from './Celebration';
@@ -40,6 +41,7 @@ export function HomePage() {
             <StatsRow streak={progress.streak} best={progress.stats.bestStreak} level={progress.level} xp={progress.xp.total} />
             <Heatmap workouts={progress.workouts} />
             <WeeklyCharts weeks={progress.stats.weeks} workouts={progress.workouts} />
+            <FeelingsCard weeks={progress.stats.weeks} workouts={progress.workouts} />
             <AchievementsGrid unlocked={progress.unlocked} />
             <p className="pb-2 text-center text-xs text-muted">
               O XP premeia a consistência: cada dia de treino, cada semana cumprida e cada regresso contam o mesmo, seja 20 min

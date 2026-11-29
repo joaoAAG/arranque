@@ -12,6 +12,9 @@ import { GpsChip, GpsDeniedHelp } from './GpsChip';
 import { formatDistance, formatPace } from '../../domain/geo';
 import { speechSupported } from '../../services/speech';
 import { PocketMode } from './PocketMode';
+import { FeelingPicker } from '../../ui/FeelingPicker';
+import { AfterFeeling } from '../../ui/AfterFeeling';
+import type { Feeling } from '../../db/schema';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
 import { loadPaceFactor } from '../../db/runs';
@@ -57,6 +60,7 @@ function GuidedRun({ session }: { session: PlanSession }) {
   const navigate = useNavigate();
   const { status, snap, gps, voiceOn, wakeLock, actions } = useRunSession({ session, activity: 'run' });
   const [pocket, setPocket] = useState(false);
+  const [before, setBefore] = useState<Feeling | undefined>();
   const paceFactor = useLiveQuery(() => loadPaceFactor(db), []) ?? null;
   const stats = useMemo(() => sessionStats(session.segments), [session]);
   const runIndexes = useMemo(
@@ -82,7 +86,9 @@ function GuidedRun({ session }: { session: PlanSession }) {
   }
 
   if (status.kind === 'finished') {
-    return <Finished session={session} completed={status.completed} activeSec={status.activeSec} workoutId={status.workoutId} />;
+    return (
+      <Finished session={session} completed={status.completed} activeSec={status.activeSec} workoutId={status.workoutId} hasBefore={status.hasBefore} />
+    );
   }
 
   if (status.kind === 'ready') {
@@ -141,7 +147,11 @@ function GuidedRun({ session }: { session: PlanSession }) {
         )}
         {!speechSupported() && <p className="mt-4 text-danger">Este browser não suporta voz. Segue as cores e o contador.</p>}
 
-        <BigButton onClick={actions.start} className="mt-8 min-h-24 text-4xl">
+        <div className="mt-6">
+          <FeelingPicker title="Como te sentes?" value={before} onChange={setBefore} withNote={false} />
+        </div>
+
+        <BigButton onClick={() => void actions.start(before)} className="mt-6 min-h-24 text-4xl">
           Começar 🏃
         </BigButton>
         <p className="mt-3 text-center text-sm text-muted">Começa com 5 minutos a andar. Sem stress.</p>
@@ -331,11 +341,13 @@ function Finished({
   completed,
   activeSec,
   workoutId,
+  hasBefore,
 }: {
   session: PlanSession;
   completed: boolean;
   activeSec: number;
   workoutId: string | null;
+  hasBefore: boolean;
 }) {
   const navigate = useNavigate();
   const stats = sessionStats(session.segments);
@@ -380,7 +392,13 @@ function Finished({
         </p>
       )}
 
-      <div className="mt-8 w-full space-y-3">
+      {workoutId && (
+        <div className="mt-6 w-full">
+          <AfterFeeling workoutId={workoutId} hasBefore={hasBefore} />
+        </div>
+      )}
+
+      <div className="mt-6 w-full space-y-3">
         {workoutId && (
           <BigButton variant="secondary" onClick={() => navigate(`/running/history/${workoutId}`, { replace: true })}>
             Ver percurso e ritmo

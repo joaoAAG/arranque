@@ -1,6 +1,6 @@
 import type { ArranqueDB } from './db';
 import { newId } from './db';
-import type { GymSessionExercise, TemplateItem, WorkoutTemplate } from './schema';
+import type { Feeling, GymSessionExercise, TemplateItem, WorkoutTemplate } from './schema';
 import { toDateKey } from '../domain/date';
 
 const STARTER_KEY = 'starterTemplatesCreated';
@@ -71,6 +71,7 @@ export interface LogGymSessionInput {
   date?: string;
   startedAt: number;
   endedAt?: number;
+  feelingBefore?: Feeling;
 }
 
 /** Records a completed gym session ("fiz"). Returns the workout id. */
@@ -88,6 +89,7 @@ export async function logGymSession(db: ArranqueDB, input: LogGymSessionInput, n
       startedAt: input.startedAt,
       endedAt: input.endedAt,
       durationSec,
+      ...(input.feelingBefore ? { feelingBefore: input.feelingBefore } : {}),
       createdAt: now,
       updatedAt: now,
     });

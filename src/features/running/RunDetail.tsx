@@ -11,6 +11,7 @@ import { formatDistance, formatPace } from '../../domain/geo';
 import { formatClock } from '../../domain/intervalTimer';
 import { PageHeader } from '../../ui/PageHeader';
 import { BigButton } from '../../ui/BigButton';
+import { FeelingsEditor } from '../../ui/FeelingsEditor';
 import { RouteMap } from './RouteMap';
 import { describeRun } from './runHistoryData';
 
@@ -75,6 +76,7 @@ export function RunDetail() {
           <p className="rounded-2xl bg-surface p-4 text-sm text-muted">Sem dados de GPS nesta sessão.</p>
         )}
 
+        <FeelingsEditor workout={w} />
         <BigButton variant="ghost" onClick={remove} className="text-danger">
           Apagar registo
         </BigButton>

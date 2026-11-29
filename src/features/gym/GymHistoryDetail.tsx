@@ -6,6 +6,7 @@ import { formatDayLabel, formatMinutes } from '../../domain/date';
 import { PageHeader } from '../../ui/PageHeader';
 import { BigButton } from '../../ui/BigButton';
 import { Card } from '../../ui/Card';
+import { FeelingsEditor } from '../../ui/FeelingsEditor';
 
 export function GymHistoryDetail() {
   const { workoutId = '' } = useParams();
@@ -54,6 +55,7 @@ export function GymHistoryDetail() {
             </ul>
           </Card>
         )}
+        <FeelingsEditor workout={w} />
         <BigButton variant="ghost" onClick={remove} className="text-danger">
           Apagar registo
         </BigButton>

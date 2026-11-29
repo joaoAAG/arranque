@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { db } from '../../db/db';
-import type { ActiveRun } from '../../db/schema';
+import type { ActiveRun, Feeling } from '../../db/schema';
 import { discardActiveRun, finishActiveRun, getActiveRun, startActiveRun, updateActiveRun } from '../../db/runs';
 import type { PlanSession } from '../../data/c25k';
 import { buildCues } from '../../domain/plan';
@@ -19,7 +19,7 @@ export type RunStatus =
   | { kind: 'recovered' }
   | { kind: 'running' }
   | { kind: 'paused' }
-  | { kind: 'finished'; completed: boolean; activeSec: number; workoutId: string | null };
+  | { kind: 'finished'; completed: boolean; activeSec: number; workoutId: string | null; hasBefore: boolean };
 
 const VOICE_KEY = 'arranque.voice';
 const readVoicePref = () => {
@@ -94,6 +94,7 @@ export function useRunSession({ session, activity }: Options) {
     const end = Date.now();
     const activeSec = elapsedMs(t, end) / 1000;
     let workoutId: string | null = null;
+    const hasBefore = !!(await getActiveRun(db))?.feelingBefore;
     // Stop GPS first so the last buffered points get written.
     setStatus({ kind: 'loading' });
     await flushRef.current();
@@ -104,7 +105,7 @@ export function useRunSession({ session, activity }: Options) {
     }
     if (completed && voiceRef.current) speak('Sessão concluída. Muito bem!');
     void releaseScreen();
-    setStatus({ kind: 'finished', completed, activeSec, workoutId });
+    setStatus({ kind: 'finished', completed, activeSec, workoutId, hasBefore });
   }, []);
 
   // ── Frame loop ────────────────────────────────────────────────────────────
@@ -193,11 +194,11 @@ export function useRunSession({ session, activity }: Options) {
     void keepScreenOn(setWakeLock);
   };
 
-  const start = async () => {
+  const start = async (feelingBefore?: Feeling) => {
     const t0 = Date.now();
     unlock(segments ? 'Vamos a isso!' : activity === 'walk' ? 'Boa caminhada!' : 'Boa corrida!');
     const lead = segments ? 1500 : 0; // let the first phrase finish before the first cue
-    const active = await startActiveRun(db, session?.id, t0 + lead, activity);
+    const active = await startActiveRun(db, session?.id, t0 + lead, activity, feelingBefore);
     lastCueRef.current = -1;
     lastKmRef.current = 0;
     setRunId(active.workoutId);

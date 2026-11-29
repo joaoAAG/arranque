@@ -9,6 +9,9 @@ import { Confetti } from '../../ui/Confetti';
 import { useRunSession } from './useRunSession';
 import { GpsChip, GpsDeniedHelp } from './GpsChip';
 import { PocketMode } from './PocketMode';
+import { FeelingPicker } from '../../ui/FeelingPicker';
+import { AfterFeeling } from '../../ui/AfterFeeling';
+import type { Feeling } from '../../db/schema';
 
 type Activity = 'run' | 'walk';
 
@@ -28,6 +31,7 @@ function FreeRun({ activity }: { activity: Activity }) {
   const navigate = useNavigate();
   const { status, elapsedSec, gps, voiceOn, wakeLock, actions } = useRunSession({ activity });
   const [pocket, setPocket] = useState(false);
+  const [before, setBefore] = useState<Feeling | undefined>();
   const c = COPY[activity];
 
   if (status.kind === 'loading') return <div className="min-h-full bg-bg" />;
@@ -74,7 +78,12 @@ function FreeRun({ activity }: { activity: Activity }) {
         {saved && activity === 'walk' && status.activeSec < 600 && (
           <p className="mt-4 text-sm text-muted">Caminhadas com menos de 10 min ficam no histórico mas não contam para a meta semanal.</p>
         )}
-        <div className="mt-8 w-full space-y-3">
+        {saved && status.workoutId && (
+          <div className="mt-6 w-full">
+            <AfterFeeling workoutId={status.workoutId} hasBefore={status.hasBefore} />
+          </div>
+        )}
+        <div className="mt-6 w-full space-y-3">
           {saved && (
             <BigButton variant="secondary" onClick={() => navigate(`/running/history/${status.workoutId}`, { replace: true })}>
               Ver percurso
@@ -129,7 +138,11 @@ function FreeRun({ activity }: { activity: Activity }) {
           </div>
         )}
 
-        <BigButton onClick={actions.start} className="mt-8 min-h-24 text-4xl">
+        <div className="mt-6">
+          <FeelingPicker title="Como te sentes?" value={before} onChange={setBefore} withNote={false} />
+        </div>
+
+        <BigButton onClick={() => void actions.start(before)} className="mt-6 min-h-24 text-4xl">
           Começar {c.emoji}
         </BigButton>
       </main>

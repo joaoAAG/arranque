@@ -111,6 +111,8 @@ export interface ActiveRun {
   activity?: 'run' | 'walk';
   /** Current GPS tracking segment (incremented on resume). */
   gpsSeg?: number;
+  /** "Como me sinto" before starting. */
+  feelingBefore?: Feeling;
   startedAt: number;
   pausedAt?: number;
   pausedTotalMs: number;

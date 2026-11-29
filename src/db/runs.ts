@@ -4,7 +4,7 @@ import { C25K_PLAN } from '../data/c25k';
 import { sessionStats } from '../domain/plan';
 import { personalFactor } from '../domain/estimate';
 import { fromDateKey, toDateKey } from '../domain/date';
-import type { ActiveRun } from './schema';
+import type { ActiveRun, Feeling } from './schema';
 import { averagePace, gpsQuality, trackFromPoints, type GeoPoint } from '../domain/geo';
 
 export interface PlanCompletion {
@@ -69,11 +69,13 @@ export async function startActiveRun(
   planSessionId: string | undefined,
   now = Date.now(),
   activity: 'run' | 'walk' = 'run',
+  feelingBefore?: Feeling,
 ): Promise<ActiveRun> {
   const active: ActiveRun = {
     id: 'current',
     workoutId: newId(),
     planSessionId,
+    ...(feelingBefore ? { feelingBefore } : {}),
     activity: planSessionId ? 'run' : activity,
     gpsSeg: 0,
     startedAt: now,
@@ -134,6 +136,7 @@ export async function finishActiveRun(
       startedAt: active.startedAt,
       endedAt: opts.endedAt,
       durationSec: activeSec,
+      ...(active.feelingBefore ? { feelingBefore: active.feelingBefore } : {}),
       createdAt: opts.endedAt,
       updatedAt: opts.endedAt,
     });

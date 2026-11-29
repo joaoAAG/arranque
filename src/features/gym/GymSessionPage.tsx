@@ -8,6 +8,9 @@ import { PageHeader } from '../../ui/PageHeader';
 import { BigButton } from '../../ui/BigButton';
 import { PlusIcon } from '../../ui/icons';
 import { ExercisePicker } from './ExercisePicker';
+import { FeelingPicker } from '../../ui/FeelingPicker';
+import { AfterFeeling } from '../../ui/AfterFeeling';
+import type { Feeling } from '../../db/schema';
 
 const FREE = 'free';
 const DRAFT_KEY = 'arranque.gymDraft';
@@ -18,6 +21,7 @@ interface Draft {
   startedAt: number;
   exerciseIds: string[];
   checked: string[];
+  feelingBefore?: Feeling;
 }
 
 function loadDraft(templateId: string): Draft | null {
@@ -64,7 +68,7 @@ export function GymSessionPage() {
   const [draft, setDraft] = useState<Draft | null>(() => loadDraft(templateId));
   const [date, setDate] = useState(() => toDateKey(Date.now()));
   const [picking, setPicking] = useState(false);
-  const [done, setDone] = useState<{ minutes?: string; count: number; total: number } | null>(null);
+  const [done, setDone] = useState<{ minutes?: string; count: number; total: number; workoutId: string; hasBefore: boolean } | null>(null);
 
   // Initialise the draft once the template has loaded.
   useEffect(() => {
@@ -102,7 +106,8 @@ export function GymSessionPage() {
     if (!draft) return;
     const now = Date.now();
     const isToday = date === toDateKey(now);
-    await logGymSession(db, {
+    const workoutId = await logGymSession(db, {
+      feelingBefore: draft.feelingBefore,
       templateId: isFree ? undefined : templateId,
       templateName: name,
       exercises: draft.exerciseIds.map((exerciseId) => ({ exerciseId, done: draft.checked.includes(exerciseId) })),
@@ -115,6 +120,8 @@ export function GymSessionPage() {
       minutes: isToday ? formatMinutes((now - draft.startedAt) / 1000) : undefined,
       count: draft.checked.length,
       total: draft.exerciseIds.length,
+      workoutId,
+      hasBefore: !!draft.feelingBefore,
     });
   };
 
@@ -126,7 +133,7 @@ export function GymSessionPage() {
 
   if (done) {
     return (
-      <main className="pt-safe flex min-h-[80vh] flex-col items-center justify-center px-5 text-center">
+      <main className="pt-safe flex min-h-[80vh] flex-col items-center justify-center px-5 pb-6 text-center">
         <div className="animate-[pop_400ms_ease-out] flex size-32 items-center justify-center rounded-full bg-accent text-7xl text-accent-ink">
           ✓
         </div>
@@ -137,7 +144,10 @@ export function GymSessionPage() {
           {done.total > 0 && done.count > 0 && ` · ${done.count}/${done.total} exercícios`}
         </p>
         <p className="mt-4 text-xl">Mais um passo para o hábito. 💪</p>
-        <div className="mt-10 w-full space-y-3">
+        <div className="mt-6 w-full">
+          <AfterFeeling workoutId={done.workoutId} hasBefore={done.hasBefore} />
+        </div>
+        <div className="mt-6 w-full space-y-3">
           <BigButton onClick={() => navigate('/', { replace: true })}>Ver a minha semana</BigButton>
           <BigButton variant="ghost" onClick={() => navigate('/gym/history', { replace: true })}>
             Histórico
@@ -160,6 +170,12 @@ export function GymSessionPage() {
     <>
       <PageHeader back subtitle="A treinar" title={name} />
       <main className="space-y-5 px-5">
+        <FeelingPicker
+          title="Antes de começar"
+          value={draft?.feelingBefore}
+          onChange={(f) => update({ feelingBefore: f })}
+          withNote={false}
+        />
         <p className="text-muted">
           Marcar os exercícios é opcional. O que conta é teres vindo. 😉
         </p>
