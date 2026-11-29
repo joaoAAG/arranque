@@ -1,8 +1,11 @@
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
 import { deleteWorkout } from '../../db/gym';
 import { loadTrackPoints } from '../../db/runs';
+import { getRunAreas } from '../../db/areas';
+import type { RunAreas } from '../../db/schema';
 import { formatDayLabel } from '../../domain/date';
 import { formatDistance, formatPace } from '../../domain/geo';
 import { formatClock } from '../../domain/intervalTimer';
@@ -18,6 +21,8 @@ export function RunDetail() {
     const [w, r, points] = await Promise.all([db.workouts.get(workoutId), db.runs.get(workoutId), loadTrackPoints(db, workoutId)]);
     return { w, r, points };
   }, [workoutId]);
+
+  const areas = useRunAreas(workoutId, data?.points);
 
   if (!data) return null;
   const { w, r, points } = data;
@@ -35,7 +40,24 @@ export function RunDetail() {
     <>
       <PageHeader back subtitle={`${formatDayLabel(w.date)}${r?.manual ? '' : ` · ${started}`}`} title={title} />
       <main className="space-y-4 px-5">
-        {!r?.manual && <RouteMap points={points} className="h-72" />}
+        {!r?.manual && <RouteMap points={points} areas={areas.data?.areas} className="h-80" />}
+        {points.length >= 2 && (
+          <div className="flex items-center justify-between rounded-2xl bg-surface px-4 py-3">
+            <span className="flex items-center gap-2 text-sm text-muted">
+              <span className="size-3 rounded-sm bg-[#2f9e44]" /> Zonas verdes
+            </span>
+            <span className="font-display text-2xl font-extrabold">
+              {areas.data
+                ? `🌳 ${Math.round(areas.data.greenShare * 100)}%`
+                : areas.state === 'error'
+                  ? '—'
+                  : '…'}
+              <span className="ml-1 text-sm font-semibold text-muted">
+                {areas.data ? 'do percurso' : areas.state === 'error' ? 'sem ligação' : 'a carregar'}
+              </span>
+            </span>
+          </div>
+        )}
 
         <div className="grid grid-cols-3 gap-2">
           <Stat label="Distância" value={r && r.distanceM > 0 ? formatDistance(r.distanceM) : '—'} />
@@ -68,4 +90,23 @@ function Stat({ label, value }: { label: string; value: string }) {
       <p className="text-xs font-semibold uppercase tracking-wider text-muted">{label}</p>
     </div>
   );
+}
+
+/** Loads (cached) green/water areas for this run; fetches once from OpenStreetMap if needed. */
+function useRunAreas(workoutId: string, points: import('../../domain/geo').GeoPoint[] | undefined) {
+  const [data, setData] = useState<RunAreas | null>(null);
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
+  useEffect(() => {
+    if (!points || points.length < 2) return;
+    const ctrl = new AbortController();
+    setState('loading');
+    getRunAreas(db, workoutId, points, ctrl.signal)
+      .then((d) => {
+        setData(d);
+        setState('idle');
+      })
+      .catch(() => !ctrl.signal.aborted && setState('error'));
+    return () => ctrl.abort();
+  }, [workoutId, points]);
+  return { data, state };
 }

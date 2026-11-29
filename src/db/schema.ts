@@ -127,3 +127,12 @@ export interface Setting {
   key: string;
   value: unknown;
 }
+
+/** OSM green/water areas around a run's route, fetched once and cached (map + green share). */
+export interface RunAreas {
+  workoutId: string;
+  fetchedAt: number;
+  areas: import('../domain/osmAreas').MapAreas;
+  /** 0..1 share of the route inside green areas. */
+  greenShare: number;
+}

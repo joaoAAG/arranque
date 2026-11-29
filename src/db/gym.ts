@@ -102,11 +102,12 @@ export async function logGymSession(db: ArranqueDB, input: LogGymSessionInput, n
 }
 
 export async function deleteWorkout(db: ArranqueDB, workoutId: string): Promise<void> {
-  await db.transaction('rw', [db.workouts, db.gymSessions, db.runs, db.trackPoints], async () => {
+  await db.transaction('rw', [db.workouts, db.gymSessions, db.runs, db.trackPoints, db.runAreas], async () => {
     await db.workouts.delete(workoutId);
     await db.gymSessions.delete(workoutId);
     await db.runs.delete(workoutId);
     await db.trackPoints.where('runId').equals(workoutId).delete();
+    await db.runAreas.delete(workoutId);
   });
 }
 
