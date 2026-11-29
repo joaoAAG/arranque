@@ -44,7 +44,7 @@
 }
 
 @utility pt-safe {
-  padding-top: max(env(safe-area-inset-top), 1rem);
+  padding-top: calc(env(safe-area-inset-top) + 1.25rem);
 }
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
