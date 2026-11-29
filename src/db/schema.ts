@@ -98,6 +98,8 @@ export interface TrackPoint {
   lng: number;
   acc: number;
   alt?: number;
+  /** Tracking segment: distance is not bridged across segments (pause/resume). */
+  seg?: number;
 }
 
 /** Single row 'current' — lets a run survive reloads / iOS killing the app. */
@@ -105,6 +107,10 @@ export interface ActiveRun {
   id: 'current';
   workoutId: string;
   planSessionId?: string;
+  /** Free sessions: run or walk. Plan sessions are always 'run'. */
+  activity?: 'run' | 'walk';
+  /** Current GPS tracking segment (incremented on resume). */
+  gpsSeg?: number;
   startedAt: number;
   pausedAt?: number;
   pausedTotalMs: number;

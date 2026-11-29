@@ -7,7 +7,9 @@ import { BigButton } from '../../ui/BigButton';
 import { BackIcon } from '../../ui/icons';
 import { Confetti } from '../../ui/Confetti';
 import { IntervalBar } from './IntervalBar';
-import { useGuidedRun } from './useGuidedRun';
+import { useRunSession } from './useRunSession';
+import { GpsChip, GpsDeniedHelp } from './GpsChip';
+import { formatDistance, formatPace } from '../../domain/geo';
 import { speechSupported } from '../../services/speech';
 import { PocketMode } from './PocketMode';
 
@@ -49,7 +51,7 @@ export function GuidedRunPage() {
 
 function GuidedRun({ session }: { session: PlanSession }) {
   const navigate = useNavigate();
-  const { status, snap, voiceOn, wakeLock, actions } = useGuidedRun(session);
+  const { status, snap, gps, voiceOn, wakeLock, actions } = useRunSession({ session, activity: 'run' });
   const [pocket, setPocket] = useState(false);
   const stats = useMemo(() => sessionStats(session.segments), [session]);
   const runIndexes = useMemo(
@@ -75,7 +77,7 @@ function GuidedRun({ session }: { session: PlanSession }) {
   }
 
   if (status.kind === 'finished') {
-    return <Finished session={session} completed={status.completed} activeSec={status.activeSec} />;
+    return <Finished session={session} completed={status.completed} activeSec={status.activeSec} workoutId={status.workoutId} />;
   }
 
   if (status.kind === 'ready') {
@@ -114,6 +116,10 @@ function GuidedRun({ session }: { session: PlanSession }) {
             </li>
             <li>O tempo nunca se perde: ao voltar, a app acerta automaticamente onde estás no treino.</li>
             <li>
+              Ao começar, a app pede acesso à <strong>localização</strong> para medir distância e ritmo. Escolhe
+              “Permitir ao usar a app”.
+            </li>
+            <li>
               Vai no bolso? Usa o <strong>🌙 Modo bolso</strong>: ecrã quase preto (gasta muito pouco) e toques bloqueados,
               mas a voz continua.
             </li>
@@ -122,6 +128,11 @@ function GuidedRun({ session }: { session: PlanSession }) {
           </ul>
         </details>
 
+        {gps.status === 'denied' && (
+          <div className="mt-4">
+            <GpsDeniedHelp />
+          </div>
+        )}
         {!speechSupported() && <p className="mt-4 text-danger">Este browser não suporta voz. Segue as cores e o contador.</p>}
 
         <BigButton onClick={actions.start} className="mt-8 min-h-24 text-4xl">
@@ -167,6 +178,9 @@ function GuidedRun({ session }: { session: PlanSession }) {
           <p className="font-display text-2xl font-extrabold uppercase">
             {snap.segment.kind === 'run' ? `Corrida ${runNumber} de ${runIndexes.length}` : phase.word}
           </p>
+          <div className="mt-1">
+            <GpsChip status={gps.status} accuracy={gps.accuracy} dark />
+          </div>
         </div>
         <div className="flex gap-2">
           <button
@@ -194,6 +208,14 @@ function GuidedRun({ session }: { session: PlanSession }) {
           {countdown ? left : formatClock(snap.segmentRemainingSec)}
         </p>
         <p className={`mt-3 min-h-14 max-w-xs text-xl font-semibold ${phase.muted}`}>{pep}</p>
+        <div className="mt-2 flex items-center gap-4 font-display text-3xl font-extrabold tabular-nums">
+          <span>{formatDistance(gps.distanceM)}</span>
+          <span className={phase.muted}>·</span>
+          <span>
+            {formatPace(gps.pace)}
+            <span className={`ml-1 text-base ${phase.muted}`}>/km</span>
+          </span>
+        </div>
         {next && (
           <p className={`mt-2 text-base font-semibold uppercase tracking-wider ${phase.muted}`}>
             A seguir: {SCREEN[next.kind].word} {shortDuration(next.sec)}
@@ -240,10 +262,11 @@ function GuidedRun({ session }: { session: PlanSession }) {
 
       {pocket && status.kind === 'running' && (
         <PocketMode
-          kind={snap.segment.kind}
-          segmentIndex={snap.segmentIndex}
-          segmentElapsedSec={snap.segmentElapsedSec}
-          segmentRemainingSec={snap.segmentRemainingSec}
+          label={phase.word}
+          value={formatClock(snap.segmentRemainingSec)}
+          glow={snap.segmentElapsedSec < 4}
+          glowClass={snap.segment.kind === 'run' ? 'text-run/70' : 'text-walk/70'}
+          glowKey={snap.segmentIndex}
           onUnlock={() => setPocket(false)}
         />
       )}
@@ -297,7 +320,17 @@ function VoiceToggle({ on, onToggle, dark }: { on: boolean; onToggle: () => void
   );
 }
 
-function Finished({ session, completed, activeSec }: { session: PlanSession; completed: boolean; activeSec: number }) {
+function Finished({
+  session,
+  completed,
+  activeSec,
+  workoutId,
+}: {
+  session: PlanSession;
+  completed: boolean;
+  activeSec: number;
+  workoutId: string | null;
+}) {
   const navigate = useNavigate();
   const stats = sessionStats(session.segments);
   const idx = C25K_PLAN.findIndex((s) => s.id === session.id);
@@ -342,6 +375,11 @@ function Finished({ session, completed, activeSec }: { session: PlanSession; com
       )}
 
       <div className="mt-8 w-full space-y-3">
+        {workoutId && (
+          <BigButton variant="secondary" onClick={() => navigate(`/running/history/${workoutId}`, { replace: true })}>
+            Ver percurso e ritmo
+          </BigButton>
+        )}
         <BigButton onClick={() => navigate('/running', { replace: true })}>Ver o plano</BigButton>
         <BigButton variant="ghost" onClick={() => navigate('/', { replace: true })}>
           Início

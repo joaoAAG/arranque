@@ -4,6 +4,7 @@ import { C25K_PLAN } from '../data/c25k';
 import { sessionStats } from '../domain/plan';
 import { fromDateKey, toDateKey } from '../domain/date';
 import type { ActiveRun } from './schema';
+import { averagePace, gpsQuality, trackFromPoints, type GeoPoint } from '../domain/geo';
 
 export interface PlanCompletion {
   workoutId: string;
@@ -62,11 +63,18 @@ export async function logManualPlanRun(db: ArranqueDB, planSessionId: string, da
 // ── Guided session lifecycle ────────────────────────────────────────────────
 
 /** Starts (or replaces) the in-progress guided run. Persisted so it survives the app being killed. */
-export async function startActiveRun(db: ArranqueDB, planSessionId: string | undefined, now = Date.now()): Promise<ActiveRun> {
+export async function startActiveRun(
+  db: ArranqueDB,
+  planSessionId: string | undefined,
+  now = Date.now(),
+  activity: 'run' | 'walk' = 'run',
+): Promise<ActiveRun> {
   const active: ActiveRun = {
     id: 'current',
     workoutId: newId(),
     planSessionId,
+    activity: planSessionId ? 'run' : activity,
+    gpsSeg: 0,
     startedAt: now,
     pausedTotalMs: 0,
     lastCueIndex: -1,
@@ -87,7 +95,20 @@ export async function updateActiveRun(db: ArranqueDB, patch: Partial<Omit<Active
 }
 
 export async function discardActiveRun(db: ArranqueDB): Promise<void> {
-  await db.activeRun.delete('current');
+  await db.transaction('rw', db.activeRun, db.trackPoints, async () => {
+    const active = await db.activeRun.get('current');
+    if (active) await db.trackPoints.where('runId').equals(active.workoutId).delete();
+    await db.activeRun.delete('current');
+  });
+}
+
+export async function saveTrackPoints(db: ArranqueDB, runId: string, points: GeoPoint[]): Promise<void> {
+  if (points.length === 0) return;
+  await db.trackPoints.bulkAdd(points.map((p) => ({ runId, t: p.t, lat: p.lat, lng: p.lng, acc: p.acc, alt: p.alt, seg: p.seg })));
+}
+
+export async function loadTrackPoints(db: ArranqueDB, runId: string): Promise<GeoPoint[]> {
+  return db.trackPoints.where('[runId+t]').between([runId, -Infinity], [runId, Infinity]).toArray();
 }
 
 /**
@@ -98,13 +119,16 @@ export async function finishActiveRun(
   db: ArranqueDB,
   opts: { completed: boolean; activeSec: number; endedAt: number },
 ): Promise<string | null> {
-  return db.transaction('rw', db.activeRun, db.workouts, db.runs, async () => {
+  return db.transaction('rw', [db.activeRun, db.workouts, db.runs, db.trackPoints], async () => {
     const active = await db.activeRun.get('current');
     if (!active) return null;
     const activeSec = Math.max(0, Math.round(opts.activeSec));
+    const track = trackFromPoints(await loadTrackPoints(db, active.workoutId));
+    const quality = gpsQuality(track, activeSec);
+    const distanceM = quality === 'none' ? 0 : Math.round(track.distanceM);
     await db.workouts.add({
       id: active.workoutId,
-      type: 'run',
+      type: active.activity === 'walk' ? 'walk' : 'run',
       date: toDateKey(active.startedAt),
       startedAt: active.startedAt,
       endedAt: opts.endedAt,
@@ -117,9 +141,10 @@ export async function finishActiveRun(
       kind: active.planSessionId ? 'plan' : 'free',
       planSessionId: active.planSessionId,
       planCompleted: active.planSessionId ? opts.completed : undefined,
-      distanceM: 0,
+      distanceM,
       movingSec: activeSec,
-      gpsQuality: 'none',
+      avgPaceSecPerKm: averagePace(distanceM, activeSec),
+      gpsQuality: quality,
     });
     await db.activeRun.delete('current');
     return active.workoutId;

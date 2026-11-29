@@ -83,3 +83,37 @@ describe('guided run lifecycle', () => {
     expect(await db.workouts.count()).toBe(0);
   });
 });
+
+import { loadTrackPoints, saveTrackPoints } from './runs';
+
+describe('GPS track persistence', () => {
+  const T0 = new Date(2026, 10, 29, 19, 0).getTime();
+  const pts = (n: number, seg = 0, t0 = T0) =>
+    Array.from({ length: n }, (_, i) => ({ t: t0 + i * 4000, lat: 38.72 + (i * 10) / 111_195, lng: -9.14, acc: 5, seg }));
+
+  it('finishing computes distance, pace and quality from stored points', async () => {
+    const a = await startActiveRun(db, undefined, T0, 'walk');
+    await saveTrackPoints(db, a.workoutId, pts(101)); // 100 × 10 m = 1 km in 400 s
+    const id = await finishActiveRun(db, { completed: false, activeSec: 400, endedAt: T0 + 400_000 });
+    expect(await db.workouts.get(id!)).toMatchObject({ type: 'walk' });
+    const run = await db.runs.get(id!);
+    expect(run).toMatchObject({ kind: 'free', gpsQuality: 'good' });
+    expect(run!.distanceM).toBeGreaterThan(990);
+    expect(run!.distanceM).toBeLessThan(1010);
+    expect(run!.avgPaceSecPerKm).toBeCloseTo(400, -1);
+    expect(await loadTrackPoints(db, id!)).toHaveLength(101);
+  });
+
+  it('no GPS → distance 0 and quality none', async () => {
+    await startActiveRun(db, 'w1d1', T0);
+    const id = await finishActiveRun(db, { completed: true, activeSec: 1800, endedAt: T0 + 1_800_000 });
+    expect(await db.runs.get(id!)).toMatchObject({ distanceM: 0, gpsQuality: 'none' });
+  });
+
+  it('discarding also deletes recorded points', async () => {
+    const a = await startActiveRun(db, undefined, T0);
+    await saveTrackPoints(db, a.workoutId, pts(5));
+    await discardActiveRun(db);
+    expect(await db.trackPoints.count()).toBe(0);
+  });
+});

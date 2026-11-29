@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, Route, Routes, useNavigate } from 'react-router-dom';
+import { SegmentedTabs } from '../../ui/SegmentedTabs';
+import { RunHistory } from './RunHistory';
+import { RunDetail } from './RunDetail';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
 import { deleteWorkout } from '../../db/gym';
@@ -22,7 +25,7 @@ const PEP_TALKS = [
   'Hoje és mais rápido do que quem ficou em casa. 😎',
 ];
 
-export function RunningPage() {
+function RunningPlan() {
   const completions = useLiveQuery(() => planCompletions(db), []);
   const [selected, setSelected] = useState<PlanSession | null>(null);
   const toast = useToast();
@@ -45,24 +48,27 @@ export function RunningPage() {
     setSelected(null);
     navigate(`/running/session/${s.id}`);
   };
-  const activeSession = active?.planSessionId ? C25K_PLAN.find((s) => s.id === active.planSessionId) : undefined;
+  const activeLink = active
+    ? active.planSessionId
+      ? { to: `/running/session/${active.planSessionId}`, label: C25K_PLAN.find((s) => s.id === active.planSessionId)?.title ?? 'Sessão' }
+      : { to: `/running/free/${active.activity ?? 'run'}`, label: active.activity === 'walk' ? 'Caminhada' : 'Corrida livre' }
+    : undefined;
 
-  if (!completions) return <PageHeader subtitle="Couch to 5K" title="Running" />;
+  if (!completions) return null;
 
   return (
     <>
-      <PageHeader subtitle="Couch to 5K" title="Running" />
       <main className="space-y-5 px-5">
-        {activeSession && (
+        {activeLink && (
           <button
             type="button"
-            onClick={() => navigate(`/running/session/${activeSession.id}`)}
+            onClick={() => navigate(activeLink.to)}
             className="flex w-full items-center gap-3 rounded-2xl border-2 border-accent bg-accent/10 p-4 text-left active:scale-[0.99]"
           >
             <span className="size-3 shrink-0 animate-[pulse-ring_1.2s_ease-out_infinite] rounded-full bg-accent" />
             <span className="flex-1">
               <span className="block font-display text-2xl font-extrabold uppercase">Sessão a decorrer</span>
-              <span className="block text-sm text-muted">{activeSession.title} · toca para voltar</span>
+              <span className="block text-sm text-muted">{activeLink.label} · toca para voltar</span>
             </span>
             <span className="text-2xl text-accent">→</span>
           </button>
@@ -119,10 +125,23 @@ export function RunningPage() {
           <TrailMap completed={completed} currentId={next?.id ?? null} onSelect={setSelected} />
         </section>
 
-        <div className="rounded-3xl border border-dashed border-line p-5 text-center text-muted">
-          <p className="font-display text-2xl font-extrabold uppercase text-fg">Corrida ou caminhada livre</p>
-          <p className="mt-1 text-sm">Com GPS, distância e ritmo. Chega no passo 6. 🛰️</p>
-        </div>
+        <section>
+          <h2 className="mb-2 text-sm font-semibold uppercase tracking-widest text-muted">Fora do plano</h2>
+          <div className="grid grid-cols-2 gap-3">
+            <Link
+              to="/running/free/run"
+              className="flex min-h-24 flex-col items-center justify-center rounded-3xl bg-surface font-display text-2xl font-extrabold uppercase active:scale-[0.98]"
+            >
+              <span className="text-3xl">🏃</span> Corrida livre
+            </Link>
+            <Link
+              to="/running/free/walk"
+              className="flex min-h-24 flex-col items-center justify-center rounded-3xl bg-surface font-display text-2xl font-extrabold uppercase active:scale-[0.98]"
+            >
+              <span className="text-3xl">🚶</span> Caminhada
+            </Link>
+          </div>
+        </section>
       </main>
 
       {selected && (
@@ -157,5 +176,30 @@ function Stat({ value, unit, label }: { value: string; unit: string; label: stri
       </p>
       <p className="mt-1 text-xs font-semibold uppercase tracking-wider text-muted">{label}</p>
     </div>
+  );
+}
+
+function RunningShell({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <PageHeader subtitle="Couch to 5K" title="Running" />
+      <SegmentedTabs
+        tabs={[
+          { to: '/running', label: 'Plano', end: true },
+          { to: '/running/history', label: 'Histórico', end: true },
+        ]}
+      />
+      {children}
+    </>
+  );
+}
+
+export function RunningPage() {
+  return (
+    <Routes>
+      <Route index element={<RunningShell><RunningPlan /></RunningShell>} />
+      <Route path="history" element={<RunningShell><RunHistory /></RunningShell>} />
+      <Route path="history/:workoutId" element={<RunDetail />} />
+    </Routes>
   );
 }

@@ -1,29 +1,23 @@
 import { useRef, useState } from 'react';
-import type { SegmentKind } from '../../data/c25k';
-import { formatClock } from '../../domain/intervalTimer';
-
-const WORD: Record<SegmentKind, string> = { warmup: 'Aquece', run: 'Corre', walk: 'Anda', cooldown: 'Arrefece' };
-const GLOW: Record<SegmentKind, string> = {
-  warmup: 'text-walk/60',
-  run: 'text-run/70',
-  walk: 'text-walk/70',
-  cooldown: 'text-walk/60',
-};
 
 interface Props {
-  kind: SegmentKind;
-  segmentIndex: number;
-  segmentElapsedSec: number;
-  segmentRemainingSec: number;
+  /** Big word, e.g. "Corre" or "2,35 km". */
+  label: string;
+  /** Secondary value, e.g. the countdown. */
+  value: string;
+  /** Glow the label in colour (e.g. a few seconds after a phase change). */
+  glow: boolean;
+  glowClass: string;
+  /** Changes when the phase changes (restarts the glow animation). */
+  glowKey: string | number;
   onUnlock: () => void;
 }
 
 /**
  * "Modo bolso": near-black screen (OLED pixels off ≈ almost no battery), all taps blocked.
- * The phase glows for a few seconds after each change, then fades to a dim grey.
+ * Unlock by sliding the knob to the end.
  */
-export function PocketMode({ kind, segmentIndex, segmentElapsedSec, segmentRemainingSec, onUnlock }: Props) {
-  const glowing = segmentElapsedSec < 4;
+export function PocketMode({ label, value, glow, glowClass, glowKey, onUnlock }: Props) {
   return (
     <div
       className="fixed inset-0 z-30 flex touch-none flex-col items-center justify-between bg-black px-8 pt-[30vh] pb-[max(env(safe-area-inset-bottom),2rem)] select-none"
@@ -31,15 +25,15 @@ export function PocketMode({ kind, segmentIndex, segmentElapsedSec, segmentRemai
       aria-label="Modo bolso: ecrã bloqueado"
       onContextMenu={(e) => e.preventDefault()}
     >
-      <div key={segmentIndex} className="text-center">
+      <div key={glowKey} className="text-center">
         <p
           className={`font-display text-6xl font-extrabold uppercase transition-colors duration-[1500ms] ${
-            glowing ? GLOW[kind] : 'text-[#2a2a2a]'
+            glow ? glowClass : 'text-[#2a2a2a]'
           }`}
         >
-          {WORD[kind]}
+          {label}
         </p>
-        <p className="mt-1 font-display text-5xl font-extrabold tabular-nums text-[#2a2a2a]">{formatClock(segmentRemainingSec)}</p>
+        <p className="mt-1 font-display text-5xl font-extrabold tabular-nums text-[#2a2a2a]">{value}</p>
       </div>
       <SlideToUnlock onUnlock={onUnlock} />
     </div>
