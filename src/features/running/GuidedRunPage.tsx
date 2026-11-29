@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { C25K_PLAN, WEEK_TAGLINES, type PlanSession, type SegmentKind } from '../../data/c25k';
 import { describeMain, sessionStats, shortDuration } from '../../domain/plan';
@@ -9,6 +9,7 @@ import { Confetti } from '../../ui/Confetti';
 import { IntervalBar } from './IntervalBar';
 import { useGuidedRun } from './useGuidedRun';
 import { speechSupported } from '../../services/speech';
+import { PocketMode } from './PocketMode';
 
 /** Full-screen colour flood per phase — readable at a glance while moving. */
 const SCREEN: Record<SegmentKind, { bg: string; fg: string; muted: string; word: string; emoji: string }> = {
@@ -49,6 +50,7 @@ export function GuidedRunPage() {
 function GuidedRun({ session }: { session: PlanSession }) {
   const navigate = useNavigate();
   const { status, snap, voiceOn, wakeLock, actions } = useGuidedRun(session);
+  const [pocket, setPocket] = useState(false);
   const stats = useMemo(() => sessionStats(session.segments), [session]);
   const runIndexes = useMemo(
     () => session.segments.flatMap((s, i) => (s.kind === 'run' ? [i] : [])),
@@ -111,6 +113,10 @@ function GuidedRun({ session }: { session: PlanSession }) {
               voz (e, no próximo passo, o GPS).
             </li>
             <li>O tempo nunca se perde: ao voltar, a app acerta automaticamente onde estás no treino.</li>
+            <li>
+              Vai no bolso? Usa o <strong>🌙 Modo bolso</strong>: ecrã quase preto (gasta muito pouco) e toques bloqueados,
+              mas a voz continua.
+            </li>
             <li>Podes ouvir música ou podcasts por cima. Sobe o volume do iPhone antes de começar.</li>
             <li>Se o iPhone estiver em modo silencioso, os sinais sonoros podem não tocar (a voz costuma tocar).</li>
           </ul>
@@ -162,7 +168,16 @@ function GuidedRun({ session }: { session: PlanSession }) {
             {snap.segment.kind === 'run' ? `Corrida ${runNumber} de ${runIndexes.length}` : phase.word}
           </p>
         </div>
-        <VoiceToggle on={voiceOn} onToggle={actions.toggleVoice} dark={snap.segment.kind === 'run' || snap.segment.kind === 'walk'} />
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setPocket(true)}
+            className="flex h-12 items-center gap-2 rounded-full bg-black/20 px-4 text-sm font-bold"
+          >
+            🌙 Bolso
+          </button>
+          <VoiceToggle on={voiceOn} onToggle={actions.toggleVoice} dark />
+        </div>
       </header>
 
       <section className="relative flex flex-1 flex-col items-center justify-center text-center">
@@ -222,6 +237,16 @@ function GuidedRun({ session }: { session: PlanSession }) {
           </button>
         </div>
       </div>
+
+      {pocket && status.kind === 'running' && (
+        <PocketMode
+          kind={snap.segment.kind}
+          segmentIndex={snap.segmentIndex}
+          segmentElapsedSec={snap.segmentElapsedSec}
+          segmentRemainingSec={snap.segmentRemainingSec}
+          onUnlock={() => setPocket(false)}
+        />
+      )}
 
       {(paused || status.kind === 'recovered') && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/75 px-8 text-center text-fg backdrop-blur-sm">
