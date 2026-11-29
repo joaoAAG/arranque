@@ -23,7 +23,7 @@ export function HomePickerPage() {
       if (cancelled || !el.current) return;
       const map = L.map(el.current, { zoomControl: false }).setView(home ?? LISBON, home ? 17 : 13);
       mapRef.current = map;
-      darkTiles(L, 'labels').addTo(map);
+      darkTiles(L).addTo(map);
 
       const place = (p: { lat: number; lng: number }) => {
         setPin(p);

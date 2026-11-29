@@ -6,7 +6,7 @@ const ENDPOINT = 'https://overpass-api.de/api/interpreter';
 export async function fetchMapAreas(
   points: { lat: number; lng: number }[],
   signal?: AbortSignal,
-  opts: { lit?: boolean } = {},
+  opts: { lit?: boolean; roads?: boolean } = {},
 ): Promise<MapAreas> {
   const body = new URLSearchParams({ data: overpassQuery(bboxOf(points, 300), opts) });
   const res = await fetch(ENDPOINT, { method: 'POST', body, signal });

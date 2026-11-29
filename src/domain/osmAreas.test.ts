@@ -65,3 +65,19 @@ describe('osm areas', () => {
     expect(q).toContain('out geom;');
   });
 });
+
+import { roadKind } from './osmAreas';
+
+describe('roads for the clean basemap', () => {
+  it('classifies and parses roads; query includes them on request', () => {
+    expect(roadKind('primary')).toBe('major');
+    expect(roadKind('residential')).toBe('minor');
+    expect(roadKind('footway')).toBe('path');
+    const a = parseOverpass({
+      elements: [{ type: 'way', tags: { highway: 'footway' }, geometry: [{ lat: 1, lon: 1 }, { lat: 2, lon: 2 }] }],
+    });
+    expect(a.roads).toEqual([{ kind: 'path', coords: [[1, 1], [2, 2]] }]);
+    expect(a.lit).toEqual([]);
+    expect(overpassQuery({ south: 0, west: 0, north: 1, east: 1 }, { roads: true })).toContain('way[highway~"^(motorway');
+  });
+});

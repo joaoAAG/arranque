@@ -8,6 +8,24 @@ export interface MapAreas {
   water: Ring[];
   /** Streets with an explicit OSM `lit` tag (only fetched for route planning). */
   lit?: LitWay[];
+  /** Street network for the self-drawn clean basemap (run detail). */
+  roads?: Road[];
+}
+
+export type RoadKind = 'major' | 'minor' | 'path';
+export interface Road {
+  kind: RoadKind;
+  coords: LatLng[];
+}
+
+const MAJOR = new Set(['motorway', 'trunk', 'primary', 'secondary', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link']);
+const PATHS = new Set(['footway', 'path', 'cycleway', 'track', 'steps', 'bridleway']);
+const ROAD_RE = '^(motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link|residential|unclassified|living_street|pedestrian|service|footway|path|cycleway|track|steps)$';
+
+export function roadKind(highway: string): RoadKind {
+  if (MAJOR.has(highway)) return 'major';
+  if (PATHS.has(highway)) return 'path';
+  return 'minor';
 }
 
 export interface LitWay {
@@ -46,10 +64,11 @@ const GREEN_FILTERS = [
 ];
 const WATER_FILTERS = ['natural=water', 'waterway=riverbank'];
 
-export function overpassQuery(b: BBox, opts: { lit?: boolean } = {}): string {
+export function overpassQuery(b: BBox, opts: { lit?: boolean; roads?: boolean } = {}): string {
   const box = `(${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)})`;
   const parts = [...GREEN_FILTERS, ...WATER_FILTERS].flatMap((f) => [`way[${f}]${box};`, `relation[${f}]${box};`]);
   if (opts.lit) parts.push(`way[highway][lit]${box};`);
+  if (opts.roads) parts.push(`way[highway~"${ROAD_RE}"]${box};`);
   return `[out:json][timeout:25];(${parts.join('')});out geom;`;
 }
 
@@ -73,10 +92,14 @@ const toRing = (g: { lat: number; lon: number }[]): Ring => g.map((p) => [p.lat,
 
 /** Converts Overpass `out geom` JSON into rings. Multipolygon relations: outer rings only. */
 export function parseOverpass(json: { elements?: OverpassElement[] }): MapAreas {
-  const areas: MapAreas = { green: [], water: [], lit: [] };
+  const areas: MapAreas = { green: [], water: [], lit: [], roads: [] };
   for (const el of json.elements ?? []) {
-    if (el.type === 'way' && el.tags?.highway && el.tags.lit) {
-      if (el.geometry && el.geometry.length >= 2) areas.lit!.push({ lit: isLitValue(el.tags.lit), coords: toRing(el.geometry) });
+    if (el.type === 'way' && el.tags?.highway) {
+      if (el.geometry && el.geometry.length >= 2) {
+        const coords = toRing(el.geometry);
+        if (el.tags.lit) areas.lit!.push({ lit: isLitValue(el.tags.lit), coords });
+        areas.roads!.push({ kind: roadKind(el.tags.highway), coords });
+      }
       continue;
     }
     const rings: Ring[] = [];

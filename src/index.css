@@ -154,6 +154,10 @@
   }
 }
 
+/* Dark map from standard OSM tiles. */
+.map-tiles-dark {
+  filter: invert(1) hue-rotate(180deg) brightness(0.8) contrast(0.85) saturate(0.5);
+}
 .leaflet-container {
   background: #111 !important;
   font-family: var(--font-sans);

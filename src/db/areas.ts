@@ -7,8 +7,9 @@ import type { GeoPoint } from '../domain/geo';
 /** Cached areas for a run; fetched from Overpass the first time (needs internet). */
 export async function getRunAreas(db: ArranqueDB, workoutId: string, points: GeoPoint[], signal?: AbortSignal): Promise<RunAreas> {
   const cached = await db.runAreas.get(workoutId);
-  if (cached) return cached;
-  const areas = await fetchMapAreas(points, signal);
+  // Rows cached before the self-drawn basemap have no roads: refetch once.
+  if (cached?.areas.roads) return cached;
+  const areas = await fetchMapAreas(points, signal, { roads: true });
   const row: RunAreas = { workoutId, fetchedAt: Date.now(), areas, greenShare: greenShare(points, areas.green) };
   await db.runAreas.put(row);
   return row;

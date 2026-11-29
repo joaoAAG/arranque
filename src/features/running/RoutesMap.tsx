@@ -36,7 +36,7 @@ export function RoutesMap({ routes, selected, onSelect, areas, showLight, home, 
       LRef.current = L;
       const map = L.map(el.current, { zoomControl: false }).setView(home ?? [38.7223, -9.1393], 15);
       mapRef.current = map;
-      darkTiles(L, 'labels').addTo(map);
+      darkTiles(L).addTo(map);
       layers.current = {
         areas: L.layerGroup().addTo(map),
         light: L.layerGroup().addTo(map),

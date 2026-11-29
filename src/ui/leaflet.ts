@@ -11,18 +11,16 @@ export function loadLeaflet(): Promise<Leaflet> {
   return loading;
 }
 
-const CARTO = 'https://{s}.basemaps.cartocdn.com/{style}/{z}/{x}/{y}{r}.png';
-const ATTRIBUTION = '© OpenStreetMap © CARTO';
-
-/** 'clean' = no labels (results); 'labels' = with street names (picking home, planning). */
-export function darkTiles(L: Leaflet, variant: 'clean' | 'labels', onError?: () => void) {
-  const layer = L.tileLayer(CARTO, {
-    style: variant === 'clean' ? 'dark_nolabels' : 'dark_all',
-    subdomains: 'abcd',
+/**
+ * Standard OpenStreetMap tiles (no API key), darkened with a CSS filter.
+ * Used where street names matter (picking home, planning routes).
+ */
+export function darkTiles(L: Leaflet, onError?: () => void) {
+  const layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
-    detectRetina: true,
-    attribution: ATTRIBUTION,
-  } as import('leaflet').TileLayerOptions);
+    attribution: '© OpenStreetMap',
+    className: 'map-tiles-dark',
+  });
   if (onError) layer.on('tileerror', onError);
   return layer;
 }
