@@ -7,6 +7,7 @@ import { Sheet } from '../../ui/Sheet';
 import { BigButton } from '../../ui/BigButton';
 import { IntervalLegend } from './IntervalBar';
 import { SessionPreview } from './SessionPreview';
+import { estimateDistanceM, formatKmApprox } from '../../domain/estimate';
 
 interface Props {
   session: PlanSession;
@@ -16,6 +17,8 @@ interface Props {
   onLogManual: (date: string) => Promise<void>;
   onUndo: (workoutId: string) => Promise<void>;
   onClose: () => void;
+  /** Personal pace factor (null = default beginner speeds). */
+  paceFactor: number | null;
 }
 
 const lastDays = (n: number) =>
@@ -25,7 +28,7 @@ const lastDays = (n: number) =>
     return toDateKey(d);
   });
 
-export function SessionSheet({ session, isNext, completions, onStart, onLogManual, onUndo, onClose }: Props) {
+export function SessionSheet({ session, isNext, completions, onStart, onLogManual, onUndo, onClose, paceFactor }: Props) {
   const stats = sessionStats(session.segments);
   const [manual, setManual] = useState(false);
   const [date, setDate] = useState(() => toDateKey(Date.now()));
@@ -48,10 +51,14 @@ export function SessionSheet({ session, isNext, completions, onStart, onLogManua
         </div>
       </div>
 
-      <dl className="mt-5 grid grid-cols-3 gap-2 text-center">
+      <dl className="mt-5 grid grid-cols-2 gap-2 text-center">
         <Stat label="Total" value={shortDuration(stats.totalSec)} />
         <Stat label="A correr" value={shortDuration(stats.runSec)} accent />
         <Stat label="Maior corrida" value={shortDuration(stats.longestRunSec)} />
+        <Stat
+          label={paceFactor ? 'Distância (o teu ritmo)' : 'Distância estimada'}
+          value={formatKmApprox(estimateDistanceM(session.segments, paceFactor ?? 1))}
+        />
       </dl>
 
       <p className="mt-4 rounded-2xl bg-bg p-4 text-base leading-relaxed">

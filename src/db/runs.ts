@@ -2,6 +2,7 @@ import type { ArranqueDB } from './db';
 import { newId } from './db';
 import { C25K_PLAN } from '../data/c25k';
 import { sessionStats } from '../domain/plan';
+import { personalFactor } from '../domain/estimate';
 import { fromDateKey, toDateKey } from '../domain/date';
 import type { ActiveRun } from './schema';
 import { averagePace, gpsQuality, trackFromPoints, type GeoPoint } from '../domain/geo';
@@ -149,4 +150,24 @@ export async function finishActiveRun(
     await db.activeRun.delete('current');
     return active.workoutId;
   });
+}
+
+/** Personal pace factor from the last 5 completed plan sessions with good GPS. */
+export async function loadPaceFactor(db: ArranqueDB): Promise<number | null> {
+  const runs = await db.runs
+    .where('kind')
+    .equals('plan')
+    .filter((r) => r.planCompleted === true && r.gpsQuality === 'good' && r.distanceM > 0)
+    .toArray();
+  const workouts = await db.workouts.bulkGet(runs.map((r) => r.workoutId));
+  const samples = runs
+    .map((r, i) => ({ r, w: workouts[i] }))
+    .filter((x) => x.w)
+    .sort((a, b) => b.w!.startedAt - a.w!.startedAt)
+    .slice(0, 5)
+    .flatMap(({ r }) => {
+      const s = C25K_PLAN.find((p) => p.id === r.planSessionId);
+      return s ? [{ segments: s.segments, distanceM: r.distanceM }] : [];
+    });
+  return personalFactor(samples);
 }

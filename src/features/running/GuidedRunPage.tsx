@@ -12,6 +12,10 @@ import { GpsChip, GpsDeniedHelp } from './GpsChip';
 import { formatDistance, formatPace } from '../../domain/geo';
 import { speechSupported } from '../../services/speech';
 import { PocketMode } from './PocketMode';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../../db/db';
+import { loadPaceFactor } from '../../db/runs';
+import { estimateDistanceM, formatKmApprox } from '../../domain/estimate';
 
 /** Full-screen colour flood per phase — readable at a glance while moving. */
 const SCREEN: Record<SegmentKind, { bg: string; fg: string; muted: string; word: string; emoji: string }> = {
@@ -53,6 +57,7 @@ function GuidedRun({ session }: { session: PlanSession }) {
   const navigate = useNavigate();
   const { status, snap, gps, voiceOn, wakeLock, actions } = useRunSession({ session, activity: 'run' });
   const [pocket, setPocket] = useState(false);
+  const paceFactor = useLiveQuery(() => loadPaceFactor(db), []) ?? null;
   const stats = useMemo(() => sessionStats(session.segments), [session]);
   const runIndexes = useMemo(
     () => session.segments.flatMap((s, i) => (s.kind === 'run' ? [i] : [])),
@@ -103,7 +108,8 @@ function GuidedRun({ session }: { session: PlanSession }) {
             <span className="text-muted">→ arrefece 5 min</span>
           </p>
           <p className="mt-2 text-sm text-muted">
-            {shortDuration(stats.totalSec)} no total · {shortDuration(stats.runSec)} a correr
+            {shortDuration(stats.totalSec)} no total · {shortDuration(stats.runSec)} a correr ·{' '}
+            <strong className="text-accent">{formatKmApprox(estimateDistanceM(session.segments, paceFactor ?? 1))}</strong>
           </p>
         </div>
 

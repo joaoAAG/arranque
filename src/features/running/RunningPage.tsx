@@ -6,7 +6,8 @@ import { RunDetail } from './RunDetail';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
 import { deleteWorkout } from '../../db/gym';
-import { getActiveRun, logManualPlanRun, planCompletions } from '../../db/runs';
+import { getActiveRun, loadPaceFactor, logManualPlanRun, planCompletions } from '../../db/runs';
+import { estimateDistanceM, formatKmApprox } from '../../domain/estimate';
 import { C25K_PLAN, PLAN_WEEKS, WEEK_TAGLINES, type PlanSession } from '../../data/c25k';
 import { describeMain, nextSession, sessionStats } from '../../domain/plan';
 import { PageHeader } from '../../ui/PageHeader';
@@ -31,6 +32,7 @@ function RunningPlan() {
   const toast = useToast();
   const navigate = useNavigate();
   const active = useLiveQuery(() => getActiveRun(db), []);
+  const paceFactor = useLiveQuery(() => loadPaceFactor(db), []) ?? null;
 
   const completed = useMemo(() => new Set(completions?.keys() ?? []), [completions]);
   const next = nextSession(C25K_PLAN, completed);
@@ -93,7 +95,12 @@ function RunningPlan() {
             <span className="mt-2 block font-semibold">{WEEK_TAGLINES[next.week - 1]}</span>
             <span className="mt-4 block rounded-2xl bg-accent-ink/90 p-3">
               <IntervalBar segments={next.segments} />
-              <span className="mt-2 block text-sm font-semibold text-fg">{describeMain(next.segments)}</span>
+              <span className="mt-2 flex items-baseline justify-between gap-3 text-sm font-semibold text-fg">
+                <span>{describeMain(next.segments)}</span>
+                <span className="shrink-0 font-display text-xl font-extrabold text-accent">
+                  {formatKmApprox(estimateDistanceM(next.segments, paceFactor ?? 1))}
+                </span>
+              </span>
             </span>
             <span className="mt-4 flex min-h-16 items-center justify-center rounded-2xl bg-accent-ink font-display text-2xl font-extrabold uppercase tracking-wide text-accent">
               Bora correr →
@@ -160,6 +167,7 @@ function RunningPlan() {
             setSelected(null);
           }}
           onClose={() => setSelected(null)}
+          paceFactor={paceFactor}
         />
       )}
       {toast.node}

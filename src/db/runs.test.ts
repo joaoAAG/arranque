@@ -117,3 +117,22 @@ describe('GPS track persistence', () => {
     expect(await db.trackPoints.count()).toBe(0);
   });
 });
+
+import { loadPaceFactor } from './runs';
+import { estimateDistanceM } from '../domain/estimate';
+
+describe('loadPaceFactor', () => {
+  it('uses completed plan runs with good GPS only', async () => {
+    const est = estimateDistanceM(C25K_PLAN[0]!.segments);
+    const add = async (i: number, distanceM: number, gps: 'good' | 'partial') => {
+      const id = `w${i}`;
+      await db.workouts.add({ id, type: 'run', date: '2026-11-2' + i, startedAt: i, createdAt: i, updatedAt: i });
+      await db.runs.add({ workoutId: id, kind: 'plan', planSessionId: 'w1d1', planCompleted: true, distanceM, movingSec: 1800, gpsQuality: gps });
+    };
+    expect(await loadPaceFactor(db)).toBeNull();
+    await add(1, est * 0.8, 'good');
+    await add(2, est * 0.8, 'good');
+    await add(3, est * 3, 'partial'); // ignored
+    expect(await loadPaceFactor(db)).toBeCloseTo(0.8);
+  });
+});
