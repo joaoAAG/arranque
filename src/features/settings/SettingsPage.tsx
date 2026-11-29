@@ -5,6 +5,8 @@ import { Card } from '../../ui/Card';
 import { BigButton } from '../../ui/BigButton';
 import { deleteSetting, setSetting, useSetting } from '../../db/settings';
 import { BackupCard } from './BackupCard';
+import { db } from '../../db/db';
+import { resetActivity } from '../../db/reset';
 
 export function SettingsPage() {
   const standalone =
@@ -15,6 +17,7 @@ export function SettingsPage() {
   const [key, setKey] = useState('');
   const [show, setShow] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [resetDone, setResetDone] = useState(false);
 
   useEffect(() => {
     if (typeof orsKey === 'string') setKey(orsKey);
@@ -94,6 +97,34 @@ export function SettingsPage() {
             </p>
           )}
         </Card>
+        <Card className="border border-danger/30">
+          <p className="text-sm font-semibold uppercase tracking-widest text-danger">Zona de perigo</p>
+          <p className="mt-2 text-base">
+            Apaga todos os treinos, corridas, percursos GPS, “como me senti”, conquistas e XP. A contagem do hábito recomeça
+            hoje.
+          </p>
+          <p className="mt-1 text-sm text-muted">
+            Mantém: casa, chave do OpenRouteService, mapa do bairro, planos de treino e percursos favoritos.
+          </p>
+          <BigButton
+            variant="danger"
+            className="mt-4"
+            onClick={async () => {
+              if (!window.confirm('Apagar todos os dados de treino? Não dá para desfazer (a não ser que tenhas uma cópia).')) return;
+              if (!window.confirm('Tens a certeza? Última confirmação.')) return;
+              await resetActivity(db);
+              setResetDone(true);
+            }}
+          >
+            Apagar dados de treino
+          </BigButton>
+          {resetDone && (
+            <p className="mt-3 rounded-2xl bg-accent/15 p-3 text-sm font-semibold text-accent" role="status">
+              ✓ Dados de treino apagados. Começas hoje do zero. 💪
+            </p>
+          )}
+        </Card>
+
         <p className="text-center text-xs text-muted">Arranque v{__APP_VERSION__}</p>
       </main>
     </>
