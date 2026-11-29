@@ -8,7 +8,7 @@ const TIMEOUT_MS = 25_000;
 export async function fetchMapAreas(
   points: { lat: number; lng: number }[],
   signal?: AbortSignal,
-  opts: { lit?: boolean; roads?: boolean } = {},
+  opts: { lit?: boolean; roads?: boolean; near?: import('../domain/osmAreas').LatLng[][] } = {},
 ): Promise<MapAreas> {
   const body = new URLSearchParams({ data: overpassQuery(bboxOf(points, 300), opts) });
   let lastError: unknown;

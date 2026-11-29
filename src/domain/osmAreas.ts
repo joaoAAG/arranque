@@ -10,17 +10,54 @@ export interface MapAreas {
   lit?: LitWay[];
   /** Street network for the self-drawn clean basemap (run detail). */
   roads?: Road[];
+  /** Mapped pedestrian crossings / traffic lights near the routes. */
+  crossings?: Crossing[];
+}
+
+export interface Crossing {
+  lat: number;
+  lng: number;
+  /** Zebra, marked or signal-controlled. */
+  marked: boolean;
 }
 
 export type RoadKind = 'major' | 'minor' | 'path';
+/** Is it safe to walk/run along this way? */
+export type WalkClass = 'path' | 'sidewalk' | 'none' | 'private' | 'unknown-major' | 'unknown';
 export interface Road {
   kind: RoadKind;
   coords: LatLng[];
+  walk?: WalkClass;
+  /** Raw OSM highway value (for crossing checks). */
+  highway?: string;
 }
 
 const MAJOR = new Set(['motorway', 'trunk', 'primary', 'secondary', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link']);
 const PATHS = new Set(['footway', 'path', 'cycleway', 'track', 'steps', 'bridleway']);
 const ROAD_RE = '^(motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link|residential|unclassified|living_street|pedestrian|service|footway|path|cycleway|track|steps)$';
+
+const WALK_YES = new Set(['yes', 'both', 'left', 'right', 'separate']);
+const WALK_NO = new Set(['no', 'none']);
+const PEDESTRIAN = new Set(['footway', 'path', 'pedestrian', 'living_street', 'steps', 'track', 'cycleway', 'bridleway', 'corridor']);
+const NO_WALK = new Set(['motorway', 'motorway_link', 'trunk', 'trunk_link']);
+
+/** Classifies a way for pedestrians from its OSM tags (highway, sidewalk*, foot). */
+const PRIVATE = new Set(['private', 'no', 'customers', 'permit', 'delivery', 'agricultural', 'forestry']);
+const FOOT_OK = new Set(['yes', 'designated', 'permissive']);
+
+export function walkClass(tags: Record<string, string>): WalkClass {
+  const hw = tags.highway ?? '';
+  if (tags.foot === 'private' || (tags.access && PRIVATE.has(tags.access) && !FOOT_OK.has(tags.foot ?? ''))) return 'private';
+  if (tags.foot === 'no' || NO_WALK.has(hw)) return 'none';
+  if (PEDESTRIAN.has(hw)) return 'path';
+  const sides = ['sidewalk', 'sidewalk:both', 'sidewalk:left', 'sidewalk:right']
+    .map((k) => tags[k]?.toLowerCase())
+    .filter((v): v is string => !!v);
+  if (sides.some((v) => WALK_YES.has(v))) return 'sidewalk';
+  if (sides.length > 0 && sides.every((v) => WALK_NO.has(v))) return 'none';
+  if (tags.foot === 'designated') return 'sidewalk';
+  return MAJOR.has(hw) ? 'unknown-major' : 'unknown';
+}
 
 export function roadKind(highway: string): RoadKind {
   if (MAJOR.has(highway)) return 'major';
@@ -64,11 +101,23 @@ const GREEN_FILTERS = [
 ];
 const WATER_FILTERS = ['natural=water', 'waterway=riverbank'];
 
-export function overpassQuery(b: BBox, opts: { lit?: boolean; roads?: boolean } = {}): string {
+export function overpassQuery(
+  b: BBox,
+  opts: { lit?: boolean; roads?: boolean; /** Only fetch streets within ~20 m of these lines. */ near?: LatLng[][] } = {},
+): string {
   const box = `(${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)})`;
   const parts = [...GREEN_FILTERS, ...WATER_FILTERS].flatMap((f) => [`way[${f}]${box};`, `relation[${f}]${box};`]);
-  if (opts.lit) parts.push(`way[highway][lit]${box};`);
-  if (opts.roads) parts.push(`way[highway~"${ROAD_RE}"]${box};`);
+  if (opts.near?.length) {
+    // All streets along the candidate routes (for sidewalks + lighting), much smaller than the bbox.
+    for (const line of opts.near) {
+      const pts = line.map(([la, ln]) => `${la.toFixed(5)},${ln.toFixed(5)}`).join(',');
+      parts.push(`way[highway](around:20,${pts});`);
+      parts.push(`node[highway~"^(crossing|traffic_signals)$"](around:25,${pts});`);
+    }
+  } else {
+    if (opts.lit) parts.push(`way[highway][lit]${box};`);
+    if (opts.roads) parts.push(`way[highway~"${ROAD_RE}"]${box};`);
+  }
   return `[out:json][timeout:25];(${parts.join('')});out geom;`;
 }
 
@@ -79,6 +128,8 @@ export function isLitValue(v: string): boolean {
 
 interface OverpassElement {
   type: 'way' | 'relation' | 'node';
+  lat?: number;
+  lon?: number;
   tags?: Record<string, string>;
   geometry?: { lat: number; lon: number }[];
   members?: { type: string; role: string; geometry?: { lat: number; lon: number }[] }[];
@@ -90,15 +141,34 @@ function isWater(tags: Record<string, string> = {}): boolean {
 
 const toRing = (g: { lat: number; lon: number }[]): Ring => g.map((p) => [p.lat, p.lon]);
 
+/** Zebra / marked / signals → marked. Explicitly unmarked → not. Mapped crossing without detail → marked. */
+export function isMarkedCrossing(tags: Record<string, string>): boolean {
+  if (tags.highway === 'traffic_signals') return true;
+  const c = (tags.crossing ?? '').toLowerCase();
+  const m = (tags['crossing:markings'] ?? '').toLowerCase();
+  if (['unmarked', 'no', 'informal'].includes(c) || m === 'no') return false;
+  return true;
+}
+
 /** Converts Overpass `out geom` JSON into rings. Multipolygon relations: outer rings only. */
 export function parseOverpass(json: { elements?: OverpassElement[] }): MapAreas {
-  const areas: MapAreas = { green: [], water: [], lit: [], roads: [] };
+  const areas: MapAreas = { green: [], water: [], lit: [], roads: [], crossings: [] };
   for (const el of json.elements ?? []) {
+    if (el.type === 'node') {
+      if (el.lat !== undefined && el.lon !== undefined && el.tags?.highway) {
+        areas.crossings!.push({ lat: el.lat, lng: el.lon, marked: isMarkedCrossing(el.tags) });
+      }
+      continue;
+    }
+    if (el.type === 'way' && el.tags?.footway === 'crossing' && el.geometry) {
+      const marked = isMarkedCrossing(el.tags);
+      for (const g of el.geometry) areas.crossings!.push({ lat: g.lat, lng: g.lon, marked });
+    }
     if (el.type === 'way' && el.tags?.highway) {
       if (el.geometry && el.geometry.length >= 2) {
         const coords = toRing(el.geometry);
         if (el.tags.lit) areas.lit!.push({ lit: isLitValue(el.tags.lit), coords });
-        areas.roads!.push({ kind: roadKind(el.tags.highway), coords });
+        areas.roads!.push({ kind: roadKind(el.tags.highway), coords, walk: walkClass(el.tags), highway: el.tags.highway });
       }
       continue;
     }

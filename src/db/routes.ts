@@ -14,6 +14,8 @@ export async function saveRoute(db: ArranqueDB, route: ScoredRoute, name: string
     green: route.green,
     lit: route.light.lit,
     unlit: route.light.unlit,
+    walkSafe: route.walk.safe,
+    walkRisky: route.walk.risky,
   };
   await db.savedRoutes.add(row);
   return id;

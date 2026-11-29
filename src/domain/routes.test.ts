@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { distToSegment, evaluateRoutes, lightShares, nightWarning, offsetPoint, samplePolyline, scoreRoute } from './routes';
+import {
+  avoidPolygonsFor,
+  crossingAnalysis,
+  dedupeRoutes,
+  distToSegment,
+  evaluateRoutes,
+  lightShares,
+  nightWarning,
+  offsetPoint,
+  safetyWarnings,
+  samplePolyline,
+  scoreRoute,
+  walkAnalysis,
+} from './routes';
 import { haversine } from './geo';
 import { isLitValue, overpassQuery, parseOverpass, type LatLng } from './osmAreas';
 
@@ -91,5 +104,106 @@ describe('ranking', () => {
     expect(scoreRoute(0.5, { lit: 0.2, unlit: 0.8, unknown: 0 }, true)).toBeLessThan(
       scoreRoute(0.5, { lit: 0.2, unlit: 0, unknown: 0.8 }, true),
     );
+  });
+});
+
+describe('sidewalks', () => {
+  const route = samplePolyline(line(400), 25);
+  const roads = [
+    { kind: 'path' as const, walk: 'path' as const, coords: line(100) },
+    { kind: 'major' as const, walk: 'none' as const, coords: [[O.lat + dLat(100), O.lng], [O.lat + dLat(200), O.lng]] as LatLng[] },
+    { kind: 'minor' as const, walk: 'sidewalk' as const, coords: [[O.lat + dLat(200), O.lng], [O.lat + dLat(300), O.lng]] as LatLng[] },
+  ];
+
+  it('splits safe / risky / unknown and extracts the risky stretch', () => {
+    const a = walkAnalysis(route, roads);
+    expect(a.shares.safe).toBeGreaterThan(0.4);
+    expect(a.shares.risky).toBeGreaterThan(0.15);
+    expect(a.shares.unknown).toBeGreaterThan(0.15);
+    expect(a.hazards.length).toBeGreaterThanOrEqual(1);
+    expect(safetyWarnings({ walk: a.shares, crossings: { unsafe: [], safe: 0 } }).join()).toMatch(/sem passeio/);
+  });
+
+  it('a route along a road without sidewalk loses to one on footpaths', () => {
+    const footRoute = { coords: line(300, 10), distanceM: 300 };
+    const roadRoute = { coords: line(300, 10).map(([a, b]) => [a, b + 0.01] as LatLng), distanceM: 300 };
+    const r = evaluateRoutes([roadRoute, footRoute], {
+      green: [],
+      water: [],
+      lit: [],
+      roads: [
+        { kind: 'path', walk: 'path', coords: footRoute.coords },
+        { kind: 'major', walk: 'none', coords: roadRoute.coords },
+      ],
+    }, false);
+    expect(r[0]!.coords).toBe(footRoute.coords);
+    expect(r[1]!.walk.risky).toBeGreaterThan(0.9);
+  });
+
+  it('risky stretches outweigh greenery', () => {
+    expect(scoreRoute(1, { lit: 0, unlit: 0, unknown: 1 }, false, { safe: 0, risky: 0.5, unknown: 0.5 })).toBeLessThan(
+      scoreRoute(0.2, { lit: 0, unlit: 0, unknown: 1 }, false, { safe: 0.5, risky: 0, unknown: 0.5 }),
+    );
+  });
+});
+
+describe('road crossings', () => {
+  const kx = 111_195 * Math.cos((O.lat * Math.PI) / 180);
+  const east = (m: number) => m / kx;
+  // Busy road running east–west at +100 m north.
+  const road = { kind: 'major' as const, highway: 'secondary', coords: [[O.lat + dLat(100), O.lng - east(200)], [O.lat + dLat(100), O.lng + east(200)]] as LatLng[] };
+  // Route going straight north across it.
+  const across: LatLng[] = [[O.lat, O.lng], [O.lat + dLat(200), O.lng]];
+
+  it('flags a busy-road crossing without zebra', () => {
+    const r = crossingAnalysis(across, [road], []);
+    expect(r.unsafe).toHaveLength(1);
+    expect(r.unsafe[0]![0]).toBeCloseTo(O.lat + dLat(100), 4);
+  });
+
+  it('a zebra within 15 m makes it safe', () => {
+    const r = crossingAnalysis(across, [road], [{ lat: O.lat + dLat(100), lng: O.lng + east(8), marked: true }]);
+    expect(r.unsafe).toHaveLength(0);
+    expect(r.safe).toBe(1);
+  });
+
+  it('an unmarked mapped crossing is still unsafe', () => {
+    const r = crossingAnalysis(across, [road], [{ lat: O.lat + dLat(100), lng: O.lng, marked: false }]);
+    expect(r.unsafe).toHaveLength(1);
+  });
+
+  it('joining and following the road is not a crossing', () => {
+    const join: LatLng[] = [[O.lat, O.lng], [O.lat + dLat(100), O.lng], [O.lat + dLat(100), O.lng + east(150)]];
+    expect(crossingAnalysis(join, [road], []).unsafe).toHaveLength(0);
+  });
+
+  it('small residential streets are ignored', () => {
+    expect(crossingAnalysis(across, [{ ...road, kind: 'minor', highway: 'residential' }], []).unsafe).toHaveLength(0);
+  });
+
+  it('warnings mention private property and crossings', () => {
+    const w = safetyWarnings({ walk: { safe: 0.5, risky: 0.1, unknown: 0.4, private: 0.1 }, crossings: { unsafe: [[0, 0], [1, 1]], safe: 0 } });
+    expect(w).toEqual(['⚠️ Passa por propriedade privada', '⚠️ 2 travessias sem passadeira']);
+  });
+});
+
+describe('detours', () => {
+  it('avoid polygons skip the start and merge close points', () => {
+    const polys = avoidPolygonsFor(
+      [[O.lat + dLat(10), O.lng], [O.lat + dLat(300), O.lng], [O.lat + dLat(305), O.lng], [O.lat + dLat(600), O.lng]],
+      O,
+    );
+    expect(polys).toHaveLength(2);
+    const ring = polys[0]![0]!;
+    expect(ring).toHaveLength(5);
+    expect(ring[0]).toEqual(ring[4]);
+    expect(ring[0]![0]).toBeLessThan(O.lng); // [lng, lat] order
+  });
+
+  it('dedupes identical routes', () => {
+    const a = { coords: line(500, 5), distanceM: 1000 };
+    const b = { coords: line(500, 5), distanceM: 1004 };
+    const c = { coords: line(900, 5), distanceM: 1800 };
+    expect(dedupeRoutes([a, b, c])).toEqual([a, c]);
   });
 });

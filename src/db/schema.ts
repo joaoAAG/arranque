@@ -147,4 +147,7 @@ export interface SavedRoute {
   green: number;
   lit: number;
   unlit: number;
+  /** Share with sidewalk / footpath, and without (optional: older favourites lack them). */
+  walkSafe?: number;
+  walkRisky?: number;
 }

@@ -10,7 +10,18 @@ import { nextSession } from '../../domain/plan';
 import { estimateDistanceM } from '../../domain/estimate';
 import { formatDistance } from '../../domain/geo';
 import type { LatLng, MapAreas } from '../../domain/osmAreas';
-import { evaluateRoutes, nightWarning, offsetPoint, samplePolyline, type ScoredRoute } from '../../domain/routes';
+import {
+  avoidPolygonsFor,
+  dedupeRoutes,
+  evaluateRoutes,
+  hasProblems,
+  nightWarning,
+  offsetPoint,
+  problemPoints,
+  safetyWarnings,
+  samplePolyline,
+  type ScoredRoute,
+} from '../../domain/routes';
 import { isDarkOutside, sunTimes } from '../../domain/sun';
 import { OrsError, orsErrorMessage, roundTrip } from '../../services/ors';
 import { fetchMapAreas } from '../../services/overpass';
@@ -19,8 +30,10 @@ import { BigButton } from '../../ui/BigButton';
 import { Chip } from '../../ui/Chip';
 import { RoutesMap } from './RoutesMap';
 
-type Phase = 'idle' | 'routing' | 'areas' | 'done' | 'error';
+type Phase = 'idle' | 'routing' | 'areas' | 'detour' | 'done' | 'error';
 const LETTERS = ['A', 'B', 'C'];
+/** Candidates requested per suggestion; the best 3 are shown. */
+const CANDIDATES = 6;
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
 export function RoutesPage() {
@@ -42,7 +55,7 @@ export function RoutesPage() {
 
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState('');
-  const [raw, setRaw] = useState<{ coords: LatLng[]; distanceM: number }[]>([]);
+  const [raw, setRaw] = useState<{ coords: LatLng[]; distanceM: number; seed?: number }[]>([]);
   const [areas, setAreas] = useState<MapAreas | null>(null);
   const [selected, setSelected] = useState(0);
   const [viewingFav, setViewingFav] = useState<string | null>(null);
@@ -51,7 +64,7 @@ export function RoutesPage() {
 
   // Re-rank instantly when switching day/night (no new requests).
   const results: ScoredRoute[] = useMemo(
-    () => (raw.length ? evaluateRoutes(raw, areas ?? { green: [], water: [], lit: [] }, night) : []),
+    () => (raw.length ? dedupeRoutes(evaluateRoutes(raw, areas ?? { green: [], water: [], lit: [], roads: [] }, night)).slice(0, 3) : []),
     [raw, areas, night],
   );
 
@@ -95,7 +108,7 @@ export function RoutesPage() {
       const start = offsetPoint(home, 150, bearing ?? 0);
       const seedBase = Math.floor(Math.random() * 1000);
       const settled = await Promise.allSettled(
-        [1, 2, 3].map((i) => roundTrip(orsKey, start, targetKm * 1000, seedBase + i * 17, ctrl.signal)),
+        Array.from({ length: CANDIDATES }, (_, i) => roundTrip(orsKey, start, targetKm * 1000, seedBase + (i + 1) * 17, ctrl.signal)),
       );
       const ok = settled.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
       if (ok.length === 0) {
@@ -104,9 +117,30 @@ export function RoutesPage() {
       }
       setRaw(ok);
       setPhase('areas');
-      const samples = ok.flatMap((r) => samplePolyline(r.coords, 100));
-      const a = await fetchMapAreas(samples, ctrl.signal, { lit: true }).catch(() => null);
+      const a = await fetchAreasFor(ok.map((r) => r.coords), ctrl.signal);
       setAreas(a);
+
+      // Second pass: re-request the best routes with detours around their problems
+      // (no sidewalk, private property, busy-road crossings without a zebra).
+      if (a) {
+        const best = dedupeRoutes(evaluateRoutes(ok, a, night)).slice(0, 3).filter(hasProblems);
+        if (best.length) {
+          setPhase('detour');
+          const retried = await Promise.allSettled(
+            best.map((r) =>
+              roundTrip(orsKey, start, targetKm * 1000, r.seed ?? seedBase, ctrl.signal, avoidPolygonsFor(problemPoints(r), start)),
+            ),
+          );
+          const extra = retried.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+          if (extra.length) {
+            const a2 = await fetchAreasFor(extra.map((r) => r.coords), ctrl.signal);
+            if (a2) {
+              setAreas(mergeAreas(a, a2));
+              setRaw([...ok, ...extra]);
+            }
+          }
+        }
+      }
       setPhase('done');
     } catch (e) {
       if ((e as Error).name === 'AbortError') return;
@@ -122,12 +156,12 @@ export function RoutesPage() {
     setRaw([{ coords: f.coords, distanceM: f.distanceM }]);
     setSelected(0);
     setPhase('areas');
-    setAreas(await fetchMapAreas(samplePolyline(f.coords, 100), undefined, { lit: true }).catch(() => null));
+    setAreas(await fetchAreasFor([f.coords]));
     setPhase('done');
   };
 
   const sel = results[selected];
-  const busy = phase === 'routing' || phase === 'areas';
+  const busy = phase === 'routing' || phase === 'areas' || phase === 'detour';
 
   return (
     <>
@@ -173,7 +207,7 @@ export function RoutesPage() {
         )}
 
         <BigButton onClick={generate} disabled={busy}>
-          {phase === 'routing' ? 'A desenhar percursos…' : phase === 'areas' ? 'A ver verde e iluminação…' : results.length ? '↻ Outros 3 percursos' : 'Sugerir 3 percursos'}
+          {phase === 'routing' ? 'A desenhar percursos…' : phase === 'areas' ? 'A ver passeios, verde e luz…' : phase === 'detour' ? 'A desviar de zonas perigosas…' : results.length ? '↻ Outros 3 percursos' : 'Sugerir 3 percursos'}
         </BigButton>
         {phase === 'error' && <p className="rounded-2xl bg-danger/15 p-4 font-semibold text-danger">{error}</p>}
 
@@ -184,15 +218,22 @@ export function RoutesPage() {
             onSelect={setSelected}
             areas={areas}
             showLight={night}
+            hazards={sel ? [...sel.hazards, ...sel.crossings.unsafe.map((p) => [p])] : []}
             home={home}
             className="h-80"
           />
         )}
-        {night && areas && (
-          <p className="flex gap-4 text-xs font-semibold text-muted">
-            <span className="flex items-center gap-1.5"><span className="h-1 w-5 rounded bg-[#FFD43B]" /> iluminada</span>
-            <span className="flex items-center gap-1.5"><span className="h-1 w-5 rounded border-t-2 border-dashed border-[#FF4D4F]" /> sem luz</span>
+        {areas && (
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold text-muted">
             <span className="flex items-center gap-1.5"><span className="size-3 rounded-sm bg-[#2f9e44]" /> verde</span>
+            <span className="flex items-center gap-1.5"><span className="h-1.5 w-5 rounded bg-[#FF4D4F]" /> sem passeio / privado</span>
+            <span className="flex items-center gap-1.5"><span className="size-3 rounded-full bg-[#FF4D4F]" /> travessia sem passadeira</span>
+            {night && (
+              <>
+                <span className="flex items-center gap-1.5"><span className="h-1 w-5 rounded bg-[#FFD43B]" /> iluminada</span>
+                <span className="flex items-center gap-1.5"><span className="h-1 w-5 rounded border-t-2 border-dashed border-[#FF4D4F]" /> sem luz</span>
+              </>
+            )}
           </p>
         )}
         {phase === 'done' && !areas && (
@@ -203,6 +244,7 @@ export function RoutesPage() {
           <ul className="space-y-2">
             {results.map((r, i) => {
               const warn = night ? nightWarning(r.light) : null;
+              const safety = areas ? safetyWarnings(r) : [];
               const isSel = i === selected;
               return (
                 <li key={i}>
@@ -223,9 +265,16 @@ export function RoutesPage() {
                       <span className="font-display text-2xl font-extrabold">{formatDistance(r.distanceM)}</span>
                     </div>
                     <p className="mt-1 text-base">
-                      🌳 {pct(r.green)} verde · 💡 {pct(r.light.lit)} iluminado
-                      {r.light.unknown > 0.3 && <span className="text-muted"> · {pct(r.light.unknown)} sem dados</span>}
+                      🌳 {pct(r.green)} verde · 🚶 {pct(r.walk.safe)} com passeio · 💡 {pct(r.light.lit)} iluminado
                     </p>
+                    {safety.map((w) => (
+                      <p key={w} className="mt-1 text-sm font-semibold text-danger">
+                        {w}
+                      </p>
+                    ))}
+                    {areas && safety.length === 0 && (
+                      <p className="mt-1 text-sm font-semibold text-accent">✓ Passeios e passadeiras OK (segundo o mapa)</p>
+                    )}
                     {warn && <p className="mt-1 text-sm font-semibold text-walk">{warn}</p>}
                   </button>
                 </li>
@@ -263,8 +312,10 @@ export function RoutesPage() {
         )}
 
         <p className="text-xs text-muted">
-          Sugestões com dados do OpenStreetMap: a iluminação nem sempre está registada (“sem dados”). Confirma sempre no
-          terreno, sobretudo à noite. Os pedidos partem de um ponto a ~150 m de casa.
+          Sugestões com dados do OpenStreetMap: passeios e iluminação nem sempre estão registados, por isso confirma sempre
+          no terreno, sobretudo à noite. Peço 6 circuitos, desvio-os de estradas sem passeio, zonas privadas e
+          travessias sem passadeira em avenidas, e mostro os 3 melhores. Os pedidos partem de um ponto a ~150 m
+          de casa.
         </p>
 
         {favourites && favourites.length > 0 && (
@@ -276,7 +327,8 @@ export function RoutesPage() {
                   <button type="button" onClick={() => void showFavourite(f.id)} className="min-w-0 flex-1 p-4 text-left active:bg-surface-2">
                     <span className="block truncate text-lg font-semibold">{f.name}</span>
                     <span className="block text-sm text-muted">
-                      {formatDistance(f.distanceM)} · 🌳 {pct(f.green)} · 💡 {pct(f.lit)}
+                      {formatDistance(f.distanceM)} · 🌳 {pct(f.green)}
+                      {f.walkSafe !== undefined && ` · 🚶 ${pct(f.walkSafe)}`} · 💡 {pct(f.lit)}
                     </span>
                   </button>
                   <button
@@ -295,4 +347,21 @@ export function RoutesPage() {
       </main>
     </>
   );
+}
+
+/** Green/water areas + every street along the candidate routes (sidewalks and lighting). */
+async function fetchAreasFor(routes: LatLng[][], signal?: AbortSignal): Promise<MapAreas | null> {
+  const samples = routes.flatMap((c) => samplePolyline(c, 100));
+  const near = routes.map((c) => samplePolyline(c, 60).map((p) => [p.lat, p.lng] as LatLng));
+  return fetchMapAreas(samples, signal, { near }).catch(() => null);
+}
+
+function mergeAreas(a: MapAreas, b: MapAreas): MapAreas {
+  return {
+    green: [...a.green, ...b.green],
+    water: [...a.water, ...b.water],
+    lit: [...(a.lit ?? []), ...(b.lit ?? [])],
+    roads: [...(a.roads ?? []), ...(b.roads ?? [])],
+    crossings: [...(a.crossings ?? []), ...(b.crossings ?? [])],
+  };
 }

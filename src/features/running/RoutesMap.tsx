@@ -10,6 +10,8 @@ interface Props {
   /** Draw lit (yellow) and unlit (red dashed) streets. */
   showLight: boolean;
   home?: { lat: number; lng: number } | null;
+  /** Stretches of the selected route without a sidewalk (drawn in red). */
+  hazards?: LatLng[][];
   className?: string;
 }
 
@@ -17,7 +19,7 @@ const GREEN = { color: '#2f7d3a', fillColor: '#2f9e44', fillOpacity: 0.38, weigh
 const WATER = { color: '#12405a', fillColor: '#1b5f86', fillOpacity: 0.42, weight: 0, interactive: false };
 
 /** Candidate loops on a dark map with labels; tap a line to select it. */
-export function RoutesMap({ routes, selected, onSelect, areas, showLight, home, className = '' }: Props) {
+export function RoutesMap({ routes, selected, onSelect, areas, showLight, home, hazards = [], className = '' }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<import('leaflet').Map | null>(null);
   const LRef = useRef<typeof import('leaflet') | null>(null);
@@ -105,13 +107,17 @@ export function RoutesMap({ routes, selected, onSelect, areas, showLight, home, 
         .addTo(g);
       if (isSel && coords[0]) L.marker(coords[0], { icon: dotIcon(L, '#38BDF8'), interactive: false }).addTo(g);
     }
+    for (const h of hazards) {
+      if (h.length === 1) L.circleMarker(h[0]!, { radius: 6, color: '#FF4D4F', fillColor: '#FF4D4F', fillOpacity: 1, weight: 0, interactive: false }).addTo(g);
+      else L.polyline(h, { color: '#FF4D4F', weight: 7, opacity: 1, lineCap: 'round', interactive: false }).addTo(g);
+    }
     // Re-fit only when the set of routes changes, not when the selection changes.
     if (fitted.current !== routes) {
       fitted.current = routes;
       const all = routes.flat();
       if (all.length > 1) map.fitBounds(L.latLngBounds(all), { padding: [24, 24] });
     }
-  }, [routes, selected, ready]);
+  }, [routes, selected, hazards, ready]);
 
   return (
     <div className={`relative overflow-hidden rounded-3xl bg-surface ${className}`}>

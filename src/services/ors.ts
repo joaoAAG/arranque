@@ -13,6 +13,7 @@ export class OrsError extends Error {
 export interface OrsRoute {
   coords: LatLng[];
   distanceM: number;
+  seed: number;
 }
 
 async function request(key: string, body: unknown, signal?: AbortSignal): Promise<Response> {
@@ -39,6 +40,8 @@ export async function roundTrip(
   lengthM: number,
   seed: number,
   signal?: AbortSignal,
+  /** GeoJSON MultiPolygon coordinates ([lng,lat]) the route must avoid. */
+  avoid?: number[][][][],
 ): Promise<OrsRoute> {
   const base = {
     coordinates: [[start.lng, start.lat]],
@@ -46,13 +49,14 @@ export async function roundTrip(
     elevation: false,
   };
   const roundTripOpts = { length: Math.round(lengthM), points: 5, seed };
+  const avoidOpt = avoid?.length ? { avoid_polygons: { type: 'MultiPolygon', coordinates: avoid } } : {};
   let res = await request(
     key,
-    { ...base, options: { round_trip: roundTripOpts, profile_params: { weightings: { green: 1, quiet: 1 } } } },
+    { ...base, options: { round_trip: roundTripOpts, profile_params: { weightings: { green: 1, quiet: 1 } }, ...avoidOpt } },
     signal,
   );
   if (res.status === 400) {
-    res = await request(key, { ...base, options: { round_trip: roundTripOpts } }, signal);
+    res = await request(key, { ...base, options: { round_trip: roundTripOpts, ...avoidOpt } }, signal);
   }
   if (res.status === 401 || res.status === 403) throw new OrsError('invalid-key');
   if (res.status === 429) throw new OrsError('quota');
@@ -67,6 +71,7 @@ export async function roundTrip(
   return {
     coords: f.geometry.coordinates.map(([lng, lat]) => [lat, lng] as LatLng),
     distanceM: f.properties?.summary?.distance ?? 0,
+    seed,
   };
 }
 

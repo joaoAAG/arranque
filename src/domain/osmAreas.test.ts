@@ -76,8 +76,71 @@ describe('roads for the clean basemap', () => {
     const a = parseOverpass({
       elements: [{ type: 'way', tags: { highway: 'footway' }, geometry: [{ lat: 1, lon: 1 }, { lat: 2, lon: 2 }] }],
     });
-    expect(a.roads).toEqual([{ kind: 'path', coords: [[1, 1], [2, 2]] }]);
+    expect(a.roads).toEqual([{ kind: 'path', coords: [[1, 1], [2, 2]], walk: 'path', highway: 'footway' }]);
     expect(a.lit).toEqual([]);
     expect(overpassQuery({ south: 0, west: 0, north: 1, east: 1 }, { roads: true })).toContain('way[highway~"^(motorway');
+  });
+});
+
+import { walkClass } from './osmAreas';
+
+describe('walkClass', () => {
+  it('pedestrian ways are paths', () => {
+    expect(walkClass({ highway: 'footway' })).toBe('path');
+    expect(walkClass({ highway: 'pedestrian' })).toBe('path');
+    expect(walkClass({ highway: 'living_street' })).toBe('path');
+  });
+  it('reads sidewalk tags', () => {
+    expect(walkClass({ highway: 'residential', sidewalk: 'both' })).toBe('sidewalk');
+    expect(walkClass({ highway: 'primary', 'sidewalk:right': 'yes' })).toBe('sidewalk');
+    expect(walkClass({ highway: 'secondary', sidewalk: 'separate' })).toBe('sidewalk');
+    expect(walkClass({ highway: 'tertiary', sidewalk: 'no' })).toBe('none');
+    expect(walkClass({ highway: 'residential', 'sidewalk:left': 'no', 'sidewalk:right': 'none' })).toBe('none');
+  });
+  it('motorways and foot=no are never walkable', () => {
+    expect(walkClass({ highway: 'trunk' })).toBe('none');
+    expect(walkClass({ highway: 'residential', foot: 'no' })).toBe('none');
+  });
+  it('untagged: main roads are risky-unknown, small streets unknown', () => {
+    expect(walkClass({ highway: 'primary' })).toBe('unknown-major');
+    expect(walkClass({ highway: 'residential' })).toBe('unknown');
+  });
+  it('query fetches streets around candidate routes', () => {
+    const q = overpassQuery({ south: 0, west: 0, north: 1, east: 1 }, { near: [[[38.7, -9.1], [38.71, -9.1]]] });
+    expect(q).toContain('way[highway](around:20,38.70000,-9.10000,38.71000,-9.10000);');
+    expect(q).not.toContain('way[highway][lit]');
+    expect(q).toContain('node[highway~"^(crossing|traffic_signals)$"](around:25,');
+  });
+  it('private access', () => {
+    expect(walkClass({ highway: 'service', access: 'private' })).toBe('private');
+    expect(walkClass({ highway: 'footway', access: 'no' })).toBe('private');
+    expect(walkClass({ highway: 'footway', access: 'private', foot: 'yes' })).toBe('path');
+    expect(walkClass({ highway: 'path', foot: 'private' })).toBe('private');
+  });
+});
+
+import { isMarkedCrossing } from './osmAreas';
+
+describe('crossings', () => {
+  it('marked vs unmarked', () => {
+    expect(isMarkedCrossing({ highway: 'crossing', crossing: 'zebra' })).toBe(true);
+    expect(isMarkedCrossing({ highway: 'crossing', crossing: 'traffic_signals' })).toBe(true);
+    expect(isMarkedCrossing({ highway: 'traffic_signals' })).toBe(true);
+    expect(isMarkedCrossing({ highway: 'crossing' })).toBe(true);
+    expect(isMarkedCrossing({ highway: 'crossing', crossing: 'unmarked' })).toBe(false);
+    expect(isMarkedCrossing({ highway: 'crossing', 'crossing:markings': 'no' })).toBe(false);
+  });
+  it('parses crossing nodes and footway=crossing ways', () => {
+    const a = parseOverpass({
+      elements: [
+        { type: 'node', lat: 1, lon: 2, tags: { highway: 'crossing', crossing: 'unmarked' } },
+        { type: 'way', tags: { highway: 'footway', footway: 'crossing', crossing: 'marked' }, geometry: [{ lat: 3, lon: 4 }, { lat: 3.0001, lon: 4 }] },
+      ],
+    });
+    expect(a.crossings).toEqual([
+      { lat: 1, lng: 2, marked: false },
+      { lat: 3, lng: 4, marked: true },
+      { lat: 3.0001, lng: 4, marked: true },
+    ]);
   });
 });
