@@ -155,6 +155,8 @@ export interface SavedRoute {
 /** Cached OSM data around home ("mapa do bairro"), so route checks are local and instant. */
 export interface AreaPack {
   id: 'home';
+  /** Format version; older packs are refetched. */
+  version?: number;
   lat: number;
   lng: number;
   radiusM: number;

@@ -15,6 +15,7 @@ export interface MapAreas {
 }
 
 export interface Crossing {
+  id?: number;
   lat: number;
   lng: number;
   /** Zebra, marked or signal-controlled. */
@@ -30,6 +31,10 @@ export interface Road {
   walk?: WalkClass;
   /** Raw OSM highway value (for crossing checks). */
   highway?: string;
+  /** OSM node ids, aligned with `coords` (for the local walking graph). */
+  nodes?: number[];
+  /** lit=yes → true, lit=no → false, untagged → undefined. */
+  lit?: boolean;
 }
 
 const MAJOR = new Set(['motorway', 'trunk', 'primary', 'secondary', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link']);
@@ -48,6 +53,8 @@ const FOOT_OK = new Set(['yes', 'designated', 'permissive']);
 export function walkClass(tags: Record<string, string>): WalkClass {
   const hw = tags.highway ?? '';
   if (tags.foot === 'private' || (tags.access && PRIVATE.has(tags.access) && !FOOT_OK.has(tags.foot ?? ''))) return 'private';
+  // Driveways, parking aisles, drive-throughs: private-ish, never route through them.
+  if (hw === 'service' && ['driveway', 'parking_aisle', 'drive-through'].includes(tags.service ?? '')) return 'private';
   if (tags.foot === 'no' || NO_WALK.has(hw)) return 'none';
   if (PEDESTRIAN.has(hw)) return 'path';
   const sides = ['sidewalk', 'sidewalk:both', 'sidewalk:left', 'sidewalk:right']
@@ -146,6 +153,8 @@ export function isLitValue(v: string): boolean {
 
 interface OverpassElement {
   type: 'way' | 'relation' | 'node';
+  id?: number;
+  nodes?: number[];
   lat?: number;
   lon?: number;
   tags?: Record<string, string>;
@@ -174,19 +183,22 @@ export function parseOverpass(json: { elements?: OverpassElement[] }): MapAreas 
   for (const el of json.elements ?? []) {
     if (el.type === 'node') {
       if (el.lat !== undefined && el.lon !== undefined && el.tags?.highway) {
-        areas.crossings!.push({ lat: el.lat, lng: el.lon, marked: isMarkedCrossing(el.tags) });
+        areas.crossings!.push({ id: el.id, lat: el.lat, lng: el.lon, marked: isMarkedCrossing(el.tags) });
       }
       continue;
     }
     if (el.type === 'way' && el.tags?.footway === 'crossing' && el.geometry) {
       const marked = isMarkedCrossing(el.tags);
-      for (const g of el.geometry) areas.crossings!.push({ lat: g.lat, lng: g.lon, marked });
+      el.geometry.forEach((g, i) => areas.crossings!.push({ id: el.nodes?.[i], lat: g.lat, lng: g.lon, marked }));
     }
     if (el.type === 'way' && el.tags?.highway) {
       if (el.geometry && el.geometry.length >= 2) {
         const coords = toRing(el.geometry);
         if (el.tags.lit) areas.lit!.push({ lit: isLitValue(el.tags.lit), coords });
-        areas.roads!.push({ kind: roadKind(el.tags.highway), coords, walk: walkClass(el.tags), highway: el.tags.highway });
+        const road: Road = { kind: roadKind(el.tags.highway), coords, walk: walkClass(el.tags), highway: el.tags.highway };
+        if (el.nodes && el.nodes.length === coords.length) road.nodes = el.nodes;
+        if (el.tags.lit) road.lit = isLitValue(el.tags.lit);
+        areas.roads!.push(road);
       }
       continue;
     }

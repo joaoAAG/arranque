@@ -5,11 +5,13 @@ import type { LatLng } from '../domain/osmAreas';
 import { fetchNeighbourhood } from '../services/overpass';
 
 export const PACK_RADIUS_M = 2000;
+/** v2: streets carry node ids + lighting (needed by the local planner). */
+export const PACK_VERSION = 2;
 const MAX_AGE_MS = 30 * 24 * 3600_000;
 
 /** Is the cached pack usable for this home (same place, not too old)? */
 export function packIsFresh(pack: AreaPack | undefined, home: { lat: number; lng: number }, now = Date.now()): pack is AreaPack {
-  return !!pack && now - pack.fetchedAt < MAX_AGE_MS && haversine(pack, home) < 100;
+  return !!pack && pack.version === PACK_VERSION && now - pack.fetchedAt < MAX_AGE_MS && haversine(pack, home) < 100;
 }
 
 /** True if every point of every route is inside the pack (with a 100 m margin). */
@@ -27,7 +29,7 @@ export async function ensureHomePack(
   const cached = await db.areaPacks.get('home');
   if (!opts.force && packIsFresh(cached, home)) return cached;
   const areas = await fetchNeighbourhood(home, PACK_RADIUS_M, opts.signal);
-  const pack: AreaPack = { id: 'home', lat: home.lat, lng: home.lng, radiusM: PACK_RADIUS_M, fetchedAt: Date.now(), areas };
+  const pack: AreaPack = { id: 'home', version: PACK_VERSION, lat: home.lat, lng: home.lng, radiusM: PACK_RADIUS_M, fetchedAt: Date.now(), areas };
   await db.areaPacks.put(pack);
   return pack;
 }

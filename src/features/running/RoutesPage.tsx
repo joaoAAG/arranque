@@ -6,6 +6,8 @@ import { useSetting } from '../../db/settings';
 import { loadPaceFactor, planCompletions } from '../../db/runs';
 import { deleteRoute, saveRoute } from '../../db/routes';
 import { ensureHomePack, packCovers, packIsFresh } from '../../db/areaPack';
+import { buildWalkGraph, planLoops, type WalkGraph } from '../../domain/walkGraph';
+import type { AreaPack } from '../../db/schema';
 import { C25K_PLAN } from '../../data/c25k';
 import { nextSession } from '../../domain/plan';
 import { estimateDistanceM } from '../../domain/estimate';
@@ -61,6 +63,7 @@ export function RoutesPage() {
   const [selected, setSelected] = useState(0);
   const [viewingFav, setViewingFav] = useState<string | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
+  const [mode, setMode] = useState<'local' | 'ors' | null>(null);
   const abort = useRef<AbortController | null>(null);
 
   // Re-rank instantly when switching day/night (no new requests).
@@ -71,7 +74,7 @@ export function RoutesPage() {
 
   if (home === undefined || orsKey === undefined) return <PageHeader back title="Percursos" />;
 
-  if (!home || !orsKey) {
+  if (!home) {
     return (
       <>
         <PageHeader back subtitle="Perto de casa" title="Percursos" />
@@ -81,7 +84,7 @@ export function RoutesPage() {
             <p className="mt-3 font-display text-3xl font-extrabold uppercase">Falta configurar</p>
             <ul className="mt-3 space-y-2 text-lg">
               <li>{home ? '✅' : '⬜'} A tua casa (alfinete no mapa)</li>
-              <li>{orsKey ? '✅' : '⬜'} Chave do OpenRouteService</li>
+              <li>{orsKey ? '✅' : '➖'} Chave do OpenRouteService (opcional, plano B)</li>
             </ul>
           </div>
           <Link
@@ -95,7 +98,7 @@ export function RoutesPage() {
     );
   }
 
-  const generate = async () => {
+  const generate = async (forNight: boolean = night) => {
     abort.current?.abort();
     const ctrl = new AbortController();
     abort.current = ctrl;
@@ -112,6 +115,24 @@ export function RoutesPage() {
         return null;
       });
       setPhase('routing');
+
+      // 2a. Plan A: draw the loops on the iPhone over the neighbourhood network (our own rules).
+      if (pack && pack.areas.roads?.some((r) => r.nodes)) {
+        await new Promise((r) => setTimeout(r, 30)); // let the spinner paint
+        const graph = graphFor(pack, forNight);
+        const loops = planLoops(graph, home, targetKm * 1000, CANDIDATES, Math.random() * 60);
+        if (loops.length) {
+          setAreas(pack.areas);
+          setRaw(loops);
+          setMode('local');
+          setPhase('done');
+          return;
+        }
+      }
+
+      // 2b. Plan B: OpenRouteService (needs the key), then check + detour.
+      if (!orsKey) throw new Error('no-data');
+      setMode('ors');
       const start = offsetPoint(home, 150, bearing ?? 0);
       const seedBase = Math.floor(Math.random() * 1000);
       const settled = await Promise.allSettled(
@@ -153,7 +174,13 @@ export function RoutesPage() {
       setPhase('done');
     } catch (e) {
       if ((e as Error).name === 'AbortError') return;
-      setError(e instanceof OrsError ? orsErrorMessage(e.code) : 'Algo correu mal. Tenta outra vez.');
+      setError(
+        e instanceof OrsError
+          ? orsErrorMessage(e.code)
+          : (e as Error).message === 'no-data'
+            ? 'Não consegui descarregar o mapa do bairro e não há chave do OpenRouteService. Tenta outra vez daqui a pouco.'
+            : 'Algo correu mal. Tenta outra vez.',
+      );
       setPhase('error');
     }
   };
@@ -198,7 +225,11 @@ export function RoutesPage() {
             <button
               key={String(n)}
               type="button"
-              onClick={() => setNightOverride(n === autoNight ? null : n)}
+              onClick={() => {
+                setNightOverride(n === autoNight ? null : n);
+                // Local planner uses different costs by night: recompute (instant).
+                if (mode === 'local' && raw.length && !viewingFav && n !== night) void generate(n);
+              }}
               className={`flex h-12 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-bold uppercase tracking-wider ${
                 night === n ? 'bg-surface-2 text-fg' : 'text-muted'
               }`}
@@ -216,7 +247,7 @@ export function RoutesPage() {
           </p>
         )}
 
-        <BigButton onClick={generate} disabled={busy}>
+        <BigButton onClick={() => void generate()} disabled={busy}>
           {phase === 'pack' ? 'A preparar o mapa do bairro…' : phase === 'routing' ? 'A desenhar percursos…' : phase === 'areas' ? 'A ver passeios, verde e luz…' : phase === 'detour' ? 'A desviar de zonas perigosas…' : results.length ? '↻ Outros 3 percursos' : 'Sugerir 3 percursos'}
         </BigButton>
         {phase === 'error' && <p className="rounded-2xl bg-danger/15 p-4 font-semibold text-danger">{error}</p>}
@@ -288,8 +319,13 @@ export function RoutesPage() {
                         {w}
                       </p>
                     ))}
-                    {areas && safety.length === 0 && (
+                    {areas && safety.length === 0 && r.walk.unknown < 0.25 && (
                       <p className="mt-1 text-sm font-semibold text-accent">✓ Passeios e passadeiras OK (segundo o mapa)</p>
+                    )}
+                    {areas && r.walk.unknown >= 0.25 && (
+                      <p className="mt-1 text-sm font-semibold text-walk">
+                        ℹ️ {pct(r.walk.unknown)} em ruas sem informação de passeio no mapa
+                      </p>
                     )}
                     {warn && <p className="mt-1 text-sm font-semibold text-walk">{warn}</p>}
                   </button>
@@ -329,9 +365,10 @@ export function RoutesPage() {
 
         <p className="text-xs text-muted">
           Sugestões com dados do OpenStreetMap: passeios e iluminação nem sempre estão registados, por isso confirma sempre
-          no terreno, sobretudo à noite. Peço 6 circuitos, desvio-os de estradas sem passeio, zonas privadas e
-          travessias sem passadeira em avenidas, e mostro os 3 melhores. Os pedidos partem de um ponto a ~150 m
-          de casa.
+          no terreno, sobretudo à noite.{' '}
+          {mode === 'ors'
+            ? 'Sem mapa do bairro: percursos do OpenRouteService (pedidos a partir de um ponto a ~150 m de casa).'
+            : 'Os percursos são desenhados no teu iPhone com o mapa do bairro: nunca por vias privadas, preferindo caminhos pedonais e passeios, e atravessando avenidas em passadeiras ou semáforos.'}
         </p>
 
         <PackStatus home={home} />
@@ -416,4 +453,17 @@ function PackStatus({ home }: { home: { lat: number; lng: number } }) {
       </button>
     </div>
   );
+}
+
+/** Graph cache: building it from ~5k streets takes a moment, reuse it while the pack is the same. */
+const graphCache = new Map<string, WalkGraph>();
+function graphFor(pack: AreaPack, night: boolean): WalkGraph {
+  const key = `${pack.fetchedAt}:${night}`;
+  let g = graphCache.get(key);
+  if (!g) {
+    graphCache.clear();
+    g = buildWalkGraph(pack.areas, night);
+    graphCache.set(key, g);
+  }
+  return g;
 }
