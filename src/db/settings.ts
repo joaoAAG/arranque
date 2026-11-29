@@ -15,6 +15,8 @@ export interface SettingsMap {
   weeklyGoal: number;
   /** Highest level already celebrated (level-up animation shows once). */
   seenLevel: number;
+  /** Last successful export (epoch ms). */
+  lastBackupAt: number;
 }
 
 export async function getSetting<K extends keyof SettingsMap>(key: K): Promise<SettingsMap[K] | undefined> {

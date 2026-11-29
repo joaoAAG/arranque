@@ -4,6 +4,7 @@ import { PageHeader } from '../../ui/PageHeader';
 import { Card } from '../../ui/Card';
 import { BigButton } from '../../ui/BigButton';
 import { deleteSetting, setSetting, useSetting } from '../../db/settings';
+import { BackupCard } from './BackupCard';
 
 export function SettingsPage() {
   const standalone =
@@ -31,6 +32,8 @@ export function SettingsPage() {
     <>
       <PageHeader back title="Definições" />
       <main className="space-y-4 px-5">
+        <BackupCard />
+
         <Card>
           <p className="text-sm font-semibold uppercase tracking-widest text-muted">Casa</p>
           <p className="mt-2 text-lg">{home ? '🏠 Definida' : 'Ainda não definiste a tua casa.'}</p>
