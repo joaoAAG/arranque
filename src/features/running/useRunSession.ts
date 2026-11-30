@@ -8,6 +8,7 @@ import { dueCue, elapsedMs, pauseTimer, resumeTimer, snapshot, type TimerState }
 import { averagePace, speakPace } from '../../domain/geo';
 import { initSpeech, speak, stopSpeech, unlockSpeech } from '../../services/speech';
 import { countdownBeep, phaseBeep, unlockAudio } from '../../services/sound';
+import { applyAudioMode } from '../../services/audioSession';
 import { keepScreenOn, releaseScreen, type WakeLockStatus } from '../../services/wakeLock';
 import { useGpsTracker } from './useGpsTracker';
 
@@ -189,6 +190,7 @@ export function useRunSession({ session, activity }: Options) {
 
   // ── Actions (called from taps so iOS lets audio start) ────────────────────
   const unlock = (phrase: string) => {
+    applyAudioMode(); // mix with / duck / pause Spotify, as chosen
     unlockAudio();
     if (voiceRef.current) unlockSpeech(phrase);
     void keepScreenOn(setWakeLock);

@@ -12,6 +12,8 @@ import { formatClock } from '../../domain/intervalTimer';
 import { PageHeader } from '../../ui/PageHeader';
 import { BigButton } from '../../ui/BigButton';
 import { FeelingsEditor } from '../../ui/FeelingsEditor';
+import { buildGpx } from '../../domain/gpx';
+import { saveFile } from '../../services/share';
 import { RouteMap } from './RouteMap';
 import { describeRun } from './runHistoryData';
 
@@ -76,6 +78,14 @@ export function RunDetail() {
           <p className="rounded-2xl bg-surface p-4 text-sm text-muted">Sem dados de GPS nesta sessão.</p>
         )}
 
+        {points.length >= 2 && (
+          <BigButton
+            variant="secondary"
+            onClick={() => void saveFile(`arranque-${w.date}-${title.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}.gpx`, buildGpx(`${title} · ${w.date}`, points), 'application/gpx+xml')}
+          >
+            Exportar GPX
+          </BigButton>
+        )}
         <FeelingsEditor workout={w} />
         <BigButton variant="ghost" onClick={remove} className="text-danger">
           Apagar registo
