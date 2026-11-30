@@ -17,6 +17,12 @@ export interface SettingsMap {
   seenLevel: number;
   /** Last successful export (epoch ms). */
   lastBackupAt: number;
+  /** Reminders (Web Push via the user's Cloudflare Worker). */
+  pushUrl: string;
+  /** Shared secret with the worker (never exported). */
+  pushToken: string;
+  pushReminders: { days: number[]; time: string }[];
+  pushEnabled: boolean;
 }
 
 export async function getSetting<K extends keyof SettingsMap>(key: K): Promise<SettingsMap[K] | undefined> {

@@ -25,3 +25,12 @@ Os ícones são gerados a partir de `public/logo.svg` com `npm run icons`.
 
 Abre o endereço no **Safari** → Partilhar → **Adicionar ao ecrã principal**. Usa sempre a app instalada:
 no iOS os dados do Safari e da app instalada ficam guardados em separado.
+
+## Lembretes (Web Push)
+
+Os lembretes usam um pequeno serviço gratuito na Cloudflare (pasta [`worker/`](worker/)), que guarda
+apenas a subscrição de notificações e o horário. Passo a passo em [`worker/README.md`](worker/README.md).
+
+## Dados e privacidade
+
+Tudo fica no iPhone (IndexedDB). Cópias de segurança: Definições → Exportar/Importar (JSON).

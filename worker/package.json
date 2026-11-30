@@ -1,0 +1,17 @@
+{
+  "name": "arranque-push",
+  "private": true,
+  "type": "module",
+  "description": "Arranque reminders: Web Push sender on Cloudflare Workers (free plan)",
+  "scripts": {
+    "keys": "node scripts/generate-keys.mjs",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.169.1"
+  }
+}

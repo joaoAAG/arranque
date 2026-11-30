@@ -18,7 +18,7 @@ export const BACKUP_TABLES = [
 export type BackupTable = (typeof BACKUP_TABLES)[number];
 
 /** Settings that never leave the device (secrets). */
-export const PRIVATE_SETTINGS = new Set(['orsKey']);
+export const PRIVATE_SETTINGS = new Set(['orsKey', 'pushToken']);
 
 export interface BackupFile {
   app: typeof BACKUP_APP;
