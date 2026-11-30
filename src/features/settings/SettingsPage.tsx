@@ -5,6 +5,7 @@ import { Card } from '../../ui/Card';
 import { BigButton } from '../../ui/BigButton';
 import { deleteSetting, setSetting, useSetting } from '../../db/settings';
 import { BackupCard } from './BackupCard';
+import { AudioModePicker } from '../../ui/AudioModePicker';
 import { db } from '../../db/db';
 import { resetActivity } from '../../db/reset';
 
@@ -35,6 +36,8 @@ export function SettingsPage() {
     <>
       <PageHeader back title="Definições" />
       <main className="space-y-4 px-5">
+        <AudioModePicker />
+
         <BackupCard />
 
         <Card>

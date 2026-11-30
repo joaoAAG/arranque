@@ -1,8 +1,8 @@
 /**
  * How the app's voice/beeps interact with music (Spotify…), via the Audio Session API
  * (Safari 16.4+/iOS 17+). Without it, iOS decides (usually pauses the music).
+ *  - duck:  'transient' → music gets quieter while the app speaks (default)
  *  - mix:   'ambient'   → plays over the music, music keeps going (respects the silent switch)
- *  - duck:  'transient' → music gets quieter while the app speaks
  *  - pause: 'playback'  → music pauses (iOS default for web audio)
  */
 export type AudioMode = 'mix' | 'duck' | 'pause';
@@ -19,9 +19,9 @@ export function audioSessionSupported(): boolean {
 export function getAudioMode(): AudioMode {
   try {
     const v = localStorage.getItem(KEY);
-    return v === 'duck' || v === 'pause' ? v : 'mix';
+    return v === 'mix' || v === 'pause' ? v : 'duck';
   } catch {
-    return 'mix';
+    return 'duck';
   }
 }
 

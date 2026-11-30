@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { audioSessionSupported, getAudioMode, setAudioMode, type AudioMode } from '../services/audioSession';
 
 const OPTIONS: { v: AudioMode; label: string; hint: string }[] = [
-  { v: 'mix', label: 'Continua', hint: 'por cima' },
   { v: 'duck', label: 'Baixa', hint: 'ao falar' },
+  { v: 'mix', label: 'Continua', hint: 'por cima' },
   { v: 'pause', label: 'Pausa', hint: 'ao falar' },
 ];
 
@@ -12,8 +12,9 @@ export function AudioModePicker() {
   const [mode, setMode] = useState<AudioMode>(getAudioMode);
   const supported = audioSessionSupported();
   return (
-    <section className="rounded-3xl bg-surface p-4" aria-label="Música durante o treino">
-      <p className="text-sm font-semibold uppercase tracking-widest text-muted">🎵 Música (Spotify…) quando a app fala</p>
+    <section className="rounded-3xl bg-surface p-5" aria-label="Música durante o treino">
+      <p className="text-sm font-semibold uppercase tracking-widest text-muted">🎵 Música durante o treino</p>
+      <p className="mt-2 text-base">O que acontece ao Spotify (ou outra música) quando a app fala ou apita.</p>
       <div className="mt-2 flex rounded-2xl bg-bg p-1">
         {OPTIONS.map((o) => (
           <button
@@ -33,9 +34,11 @@ export function AudioModePicker() {
       </div>
       <p className="mt-2 text-xs text-muted">
         {supported
-          ? mode === 'mix'
-            ? 'A música não pára. Atenção: com o botão de silêncio ligado, a voz não se ouve.'
-            : 'Experimenta e escolhe o que funciona melhor no teu iPhone.'
+          ? mode === 'duck'
+            ? 'A música baixa o volume enquanto a app fala e volta logo a seguir.'
+            : mode === 'mix'
+              ? 'A música não pára. Atenção: com o botão de silêncio ligado, a voz não se ouve.'
+              : 'A música pausa enquanto a app fala.'
           : 'Este iOS não deixa escolher: atualiza o iPhone para iOS 17 ou mais recente.'}
       </p>
     </section>

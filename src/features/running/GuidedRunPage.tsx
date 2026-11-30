@@ -14,7 +14,6 @@ import { speechSupported } from '../../services/speech';
 import { PocketMode } from './PocketMode';
 import { FeelingPicker } from '../../ui/FeelingPicker';
 import { AfterFeeling } from '../../ui/AfterFeeling';
-import { AudioModePicker } from '../../ui/AudioModePicker';
 import type { Feeling } from '../../db/schema';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
@@ -150,9 +149,6 @@ function GuidedRun({ session }: { session: PlanSession }) {
 
         <div className="mt-6">
           <FeelingPicker title="Como te sentes?" value={before} onChange={setBefore} withNote={false} />
-        </div>
-        <div className="mt-3">
-          <AudioModePicker />
         </div>
 
         <BigButton onClick={() => void actions.start(before)} className="mt-6 min-h-24 text-4xl">
